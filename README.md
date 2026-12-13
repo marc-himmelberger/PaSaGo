@@ -68,6 +68,10 @@ The tests never reuse a server they did not start. If another run on the same ma
 
 On Ubuntu 20.04 (e.g. WSL2) Playwright does not offer a Chromium build; prefix both Playwright commands with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu22.04-x64`.
 
+## Deployment
+
+A multi-stage `Dockerfile` builds the production image (no demo mode, no secrets; the admin password comes from `PASAGO_ADMIN_PASSWORD` at run time). Run commands, a compose example, backup and restore of the SQLite file, and notes for a small VM in Switzerland: [docs/deployment.md](docs/deployment.md). Platform Admins also find a GPS diagnostics page at `/#admin` (after login).
+
 ## Contributing
 
 Issues and ideas are welcome via [GitHub Issues](https://github.com/marc-himmelberger/PaSaGo/issues). Please do not add real personal, location or access data to this repository; use the fictional demo municipality for examples and tests.

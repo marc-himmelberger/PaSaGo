@@ -110,6 +110,14 @@ _Avoid_: Location (for the stored fact), GPS point, coordinates
 The one interface through which the app gets positions: the real device location, the keyboard simulator or a script. Nothing else reads the device location.
 _Avoid_: Location provider, GPS service
 
+**GPS Diagnostics Page** (GPS-Diagnose):
+A page only for the Platform Admin that shows what the position source delivers on the device in hand: current position and accuracy, update frequency, whether the screen is kept awake and the interruptions. It reads positions through the position source and sends nothing to the server.
+_Avoid_: Debug page, GPS test, location test
+
+**Interruption** (Unterbrechung):
+A moment in which the page goes to the background or the screen is switched off, so that the device may stop delivering positions and the page loses its hold on the screen (wake lock). The GPS diagnostics page lists each with its time.
+_Avoid_: Dropout, gap, crash
+
 **Outdated Position** (veraltete Position):
 A position older than 30 seconds; it stays on the map but is shown as outdated.
 _Avoid_: Stale position, lost signal
