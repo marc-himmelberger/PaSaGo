@@ -18,6 +18,10 @@ _Avoid_: Map version, OSM data
 A named division of a municipality into areas, with its own border halves and street markings, e.g. one per association. A municipality can have several.
 _Avoid_: Setup, configuration, plan
 
+**Layout Export** (Export der Gebietsaufteilung):
+A file in PaSaGo's open, documented format (`docs/layout-export.md`) holding an area layout's areas, piece and half assignments and markings. Importing one always adds a new area layout.
+_Avoid_: Backup, dump, template
+
 **Collection** (Sammlung):
 One collection day in exactly one municipality, using exactly one area layout, with one collection point.
 _Avoid_: Event, round, tour

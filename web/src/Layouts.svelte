@@ -46,6 +46,36 @@
     await refresh();
   }
 
+  // Export (FR-10): downloads the layout in the documented format.
+  async function exportLayout(layout: Layout) {
+    const res = await api("GET", `/layouts/${layout.id}/export`);
+    if (!res.ok) return (message = "Export fehlgeschlagen");
+    const url = URL.createObjectURL(await res.blob());
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${layout.name.replace(/[^\p{L}\p{N}_-]+/gu, "_")}.pasago-layout.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  // Import (FR-10a): always adds a new layout.
+  async function importLayout(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    let doc: unknown;
+    try {
+      doc = JSON.parse(await file.text());
+    } catch {
+      return (message = "Die Datei ist keine gültige Gebietsaufteilung");
+    }
+    const res = await api("POST", `/municipalities/${municipalityId}/layouts/import`, doc);
+    input.value = "";
+    if (!res.ok) return (message = "Import fehlgeschlagen: Die Datei passt nicht zu dieser Gemeinde und ihren Strassendaten");
+    message = "Gebietsaufteilung importiert";
+    await refresh();
+  }
+
   onMount(refresh);
 </script>
 
@@ -63,6 +93,7 @@
           (Strassendaten-Version {layout.version.number}, {layout.areas.length} Gebiete)
           <button onclick={() => (editing = layout.id)}>Bearbeiten</button>
           <button onclick={() => { renaming = layout.id; renameTo = layout.name; }}>Umbenennen</button>
+          <button onclick={() => exportLayout(layout)}>Exportieren</button>
           {#if confirmDelete === layout.id}
             <button onclick={() => remove(layout.id)}>Wirklich löschen</button>
             <button onclick={() => (confirmDelete = null)}>Abbrechen</button>
@@ -80,6 +111,11 @@
     </form>
   {:else}
     <p>Für Gebietsaufteilungen zuerst die Strassendaten importieren.</p>
+  {/if}
+  {#if hasVersion}
+    <label>Gebietsaufteilung importieren
+      <input type="file" accept=".json,application/json" onchange={importLayout} data-testid="layout-import" />
+    </label>
   {/if}
   <p data-testid="layouts-message">{message}</p>
   {#if editing !== null}

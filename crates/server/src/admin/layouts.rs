@@ -44,7 +44,7 @@ fn area_view(store: &Store, area: Area) -> Result<AreaView, StoreError> {
     })
 }
 
-fn layout_view(store: &Store, layout: AreaLayout) -> Result<LayoutView, StoreError> {
+pub(super) fn layout_view(store: &Store, layout: AreaLayout) -> Result<LayoutView, StoreError> {
     let areas = store
         .areas(layout.id)?
         .into_iter()
