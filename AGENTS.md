@@ -1,3 +1,14 @@
+# PaSaGo – Agent instructions
+
+## ⚠️ The glossary is binding
+
+[`GLOSSARY.md`](GLOSSARY.md) defines the vocabulary of this project and is **binding** for everything you write: code, tests, documentation, issues, commit messages and UI texts.
+
+- Use the glossary's English terms in code and docs, and its German terms in the UI.
+- Do **not** use the synonyms listed under `_Avoid_`.
+- If a term you need is missing or seems wrong, raise it and update the glossary first. Do not invent a new term silently.
+- If a document contradicts the glossary, the glossary wins.
+
 ## Agent skills
 
 ### Issue tracker

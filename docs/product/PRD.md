@@ -25,7 +25,7 @@ Volunteers are not professionals: they use the tool a few times a year, so it mu
 PaSaGo is a shared, map-based coordination tool, used in a phone browser without installation or accounts.
 
 - All participants see one live map of the municipality: progress per street piece, vehicle positions, area ownership.
-- Vehicles claim areas themselves. Progress is recorded either automatically (GPS between Start and Stop) or manually (tapping streets, or marking a whole area done for traditionally collected areas). Both mechanisms are independent and feed the same progress.
+- Vehicles claim areas themselves. Progress is recorded either automatically (GPS between Start and Stop) or manually (tapping streets, or marking a whole area as collected for traditionally collected areas). Both mechanisms are independent and feed the same progress.
 - Control drives run as a vehicle mode in parallel to collecting and mark pieces as controlled.
 - A plain overall progress bar and a per-area progress bar show whether anything has been missed.
 
@@ -63,9 +63,9 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 3. As a Platform Admin, I want to draw a polygon per area within an area layout, so that all pieces inside it belong to that area.
 4. As a Platform Admin, I want to assign border pieces individually, and to give each side of a border street to a different area, so that boundaries along streets match how teams actually work.
 5. As a Platform Admin, I want to mark streets in an area layout as "no house entrances", "not relevant" or "not drivable", so that they do not count towards progress.
-6. As a Platform Admin, I want to create a collection for a municipality with an area layout, a date and a collection point, so that volunteers have something to join.
+6. As a Platform Admin, I want to create a collection for a municipality with an area layout, a date and a collection point, so that participants have something to join.
 7. As a Platform Admin, I want a collection to get a snapshot of its area layout, so that later changes do not affect a running collection.
-8. As a Platform Admin, I want to share a single join link, so that volunteers can join without registration.
+8. As a Platform Admin, I want to share a single join link, so that participants can join without registration.
 9. As a Platform Admin, I want a collection to close automatically at the end of the day, so that I do not have to remember to close it.
 10. As a Platform Admin, I want to close a collection manually, so that I can end it earlier or react to problems.
 11. As a Platform Admin, I want closed collections to remain viewable together with their tracks, so that results can be reviewed later.
@@ -73,11 +73,11 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 
 ### Joining and teams (Participants)
 13. As a participant, I want to join via a link, choose a nickname and start immediately, so that I need no account or introduction.
-14. As a participant, I want to be at the collection point by default, so that unloading volunteers do not need any extra setup.
-15. As a driver, I want to create a vehicle with a team name and pick one of 8 funny car icons, so that my team is recognisable on the map.
+14. As a participant, I want to be at the collection point by default, so that unloading participants do not need any extra setup.
+15. As a driver, I want to create a vehicle with a team name and pick one of 8 funny car icons, so that my vehicle is recognisable on the map.
 16. As a driver, I want icons already taken by other vehicles to be disabled, so that every vehicle is unambiguous on the map.
-17. As a participant, I want to join an existing vehicle, so that I am part of that team.
-18. As a participant, I want to see which participants belong to which vehicle in a menu, so that I know who is on which team.
+17. As a participant, I want to join an existing vehicle, so that I am part of that vehicle's team.
+18. As a participant, I want to see which participants belong to which vehicle in a menu, so that I know who is on which vehicle.
 19. As a driver, I want to claim a free area myself, so that nobody has to assign areas to me.
 20. As a driver, I want to see which areas are already claimed, so that I choose an unclaimed one.
 21. As a driver, I want to remain free to collect anywhere, even outside my claimed area, so that I can help others.
@@ -88,31 +88,31 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 24. As a driver, I want streets I drive between Start and Stop to be marked as collected automatically, so that I do not have to operate the phone while driving.
 25. As a participant in a vehicle, I want to tap a street to mark the whole street section as collected, so that vehicles without GPS contribute to the same progress.
 26. As a participant, I want to drag my finger along a street to mark only part of it, so that partly collected streets are recorded correctly.
-27. As a participant, I want to select several streets in a row and confirm them as one trip, so that I can record a whole trip at once.
-28. As a participant, I want to mark a whole area as done and be warned how much of it is still open, so that traditionally collected areas are recorded without mistakes.
+27. As a participant, I want to select several streets in a row and confirm them as one action, so that I can record a whole drive at once.
+28. As a participant, I want to mark a whole area as collected and be warned how much of it is still open, so that traditionally collected areas are recorded without mistakes.
 29. As a participant, I want to see on the map which pieces are open, collected, controlled or excluded, so that I know where to go.
 30. As a participant, I want each border-street half to be recordable separately or both together, so that area boundaries along streets are handled correctly.
 
 ### Control drives
 31. As a driver, I want to start a control drive at any time, even while other areas are still being collected, so that control can begin as soon as areas are finished.
 32. As a driver in Control mode, I want only already collected pieces to turn "controlled" when I drive over them, so that open pieces are never wrongly shown as done.
-33. As a driver, I want to claim an area for control and see a notice if it is my own team's area, so that controls are preferably done by another team.
+33. As a driver, I want to claim an area for control and see a notice if it is my own vehicle's area, so that controls are preferably done by another vehicle.
 34. As a participant, I want to see which areas are already fully collected, so that I know where a control drive can start.
 
 ### Live overview
 35. As a participant, I want to see all vehicles live on the map with their team name and icon, so that I know where everybody is.
 36. As a participant, I want vehicle positions to be visible as soon as their device shares its location, including the drive from the collection point to the start, so that I always see where vehicles are.
 37. As a participant, I want an old position to be recognisable as outdated, so that I do not rely on stale data.
-38. As a participant, I want to see the vehicles that do not use GPS in the vehicle list, so that the team picture is complete.
-39. As a participant, I want an overall progress bar (controlled / collected / open) always visible, so that I see at a glance whether everything is done.
-40. As a participant, I want a per-area progress bar, so that I see which areas are done.
+38. As a participant, I want to see the vehicles that do not use GPS in the vehicle list, so that the overall picture is complete.
+39. As a participant, I want an overall progress bar (controlled / collected / open) always visible, so that I see at a glance whether everything is collected.
+40. As a participant, I want a per-area progress bar, so that I see which areas are fully collected.
 41. As a participant, I want an area ranking in the overflow menu, so that I can see the progress of all areas, and which vehicle works where, without it cluttering the main screen.
 
 ### Correction and traceability
 42. As a participant, I want a history of my own changes in a menu, so that I can see what I did.
 43. As a participant, I want to open a single history entry and undo it, so that I can correct mistakes.
 44. As a participant, I want an undo to skip pieces that have changed since, with a notice of how many were skipped, so that I never overwrite someone else's later work.
-45. As a participant, I want my own GPS-marked trip to appear in the history as one action, so that I can undo a trip.
+45. As a participant, I want my own GPS-marked run to appear in the history as one action, so that I can undo a run.
 46. As a Platform Admin, I want every action to be logged with nickname and time, so that problems can be traced.
 
 ### Offline and robustness
@@ -123,14 +123,14 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 
 ### Privacy and trust
 51. As a driver, I want a clear notice that my device's position is shared with all participants when I join, so that I know what I consent to.
-52. As a volunteer, I want to use a nickname of my choice, so that no personal data is required.
+52. As a participant, I want to use a nickname of my choice, so that no personal data is required.
 53. As a municipality or association member, I want to read the collection afterwards (closed collections stay readable), so that I can review what happened.
 
 ## 7. Functional Requirements
 
 Each requirement has an ID and acceptance criteria (AC). MVP requirements are marked **[MVP]**.
 
-### 7.1 Municipality and area setup **[MVP]**
+### 7.1 Municipality and area layout setup **[MVP]**
 
 **FR-1** The Platform Admin can create a municipality by selecting it and importing its streets from public map data.
 - AC: Given a municipality is selected, when the import finishes, then its streets are shown on the map and divided into pieces.
@@ -191,7 +191,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 ### 7.4 Progress and status **[MVP]**
 
-**FR-16** Each piece (or half) has a status: **Open → Collected → Controlled**, or **Excluded**. There is no separate status for traditionally collected areas; the result is the same as for a fully driven GPS trip.
+**FR-16** Each piece (or half) has a status: **Open → Collected → Controlled**, or **Excluded**. There is no separate status for traditionally collected areas; the result is the same as for a fully driven GPS run.
 
 **FR-17** Progress is measured by **length in metres**, not by piece count. Excluded pieces are not counted.
 - AC: Given two pieces of 10 m and 2 m, then they weigh 10:2 in progress.
@@ -219,10 +219,10 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 **FR-23 Border streets.** When a vehicle drives over a border piece, it marks the half belonging to its claimed area; if it has no claim or claims a third area, both halves are marked. Manually, each half or both can be ticked.
 
-**FR-24 Manual marking.** Tapping a street marks the whole street section in the current area; dragging along a street marks a range; several streets can be selected in a row and confirmed as one trip.
+**FR-24 Manual marking.** Tapping a street marks the whole street section in the current area; dragging along a street marks a range; several streets can be selected in a row and confirmed as one action.
 - AC: Given a tap on a street section, then all its open pieces become Collected, shown immediately for everyone.
 
-**FR-25 Mark area as done.** A participant can mark a whole area as done: all remaining open, relevant pieces become Collected. A confirmation dialog shows how much of the area is still open.
+**FR-25 Mark area as collected.** A participant can mark a whole area as collected: all remaining open, relevant pieces become Collected. A confirmation dialog shows how much of the area is still open.
 - AC: Given an area with 23 % open, when the user starts the action, then the dialog states 23 % open and requires confirmation.
 
 **FR-26** GPS and manual marking are independent mechanisms; either can be used by any vehicle, both change the same progress.
@@ -245,7 +245,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 ### 7.8 History and undo **[MVP]**
 
-**FR-33** Each participant has a history of their own changes (per browser session), including their GPS trip as one action per run. Each entry can be opened individually and undone.
+**FR-33** Each participant has a history of their own changes (per browser session), including their GPS-marked run as one action. Each entry can be opened individually and undone.
 
 **FR-34** Undo affects only pieces that are still in the state the action created. Others are skipped, and the user is told how many.
 - AC: Given a street I marked as collected that has meanwhile been Controlled, when I undo, then those pieces stay Controlled and the app reports the number skipped.
@@ -285,7 +285,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 | NFR-1 | **No installation, no account.** Runs in a current phone browser (iOS Safari, Android Chrome); the Platform Admin works on laptop or tablet. |
 | NFR-2 | **Scale.** Up to 8 vehicles and 60 participants per collection; about 10 collections in parallel on the same day. |
 | NFR-3 | **Latency.** Markings and positions of one participant appear for the others typically within a few seconds when online. |
-| NFR-4 | **Usability.** Volunteers join and understand the map within 1 minute without instructions. Main actions (Start/Stop, tick street) need one tap. Large controls, readable in sunlight. |
+| NFR-4 | **Usability.** Participants join and understand the map within 1 minute without instructions. Main actions (Start/Stop, tick street) need one tap. Large controls, readable in sunlight. |
 | NFR-5 | **Driver safety.** The driver does not have to operate the phone while driving: GPS marking is automatic; manual ticking is for passengers or at standstill. |
 | NFR-6 | **Privacy.** Only nicknames and vehicle tracks are stored; no real names or e-mail addresses. Tracks belong to a vehicle, not a person. A notice about location sharing is shown at join. Tracks are kept permanently; there is no deletion function. |
 | NFR-7 | **Language and region.** UI in German (Swiss spelling, no "ß"); Switzerland only in the MVP. |
@@ -302,7 +302,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 | MVP | Collections: create, join by link, automatic closing, snapshot of setup |
 | MVP | Vehicles with team name and icon, claim an area |
 | MVP | Live positions of vehicles |
-| MVP | GPS marking between Start/Stop and manual marking (street, range, trip, whole area) |
+| MVP | GPS marking between Start/Stop and manual marking (street, range, multi-street action, whole area) |
 | MVP | Control mode and status Controlled |
 | MVP | Progress bars (overall and per area), ranking in overflow menu |
 | MVP | History of own changes with undo; action log |
@@ -361,7 +361,7 @@ Only the sections about paper collection were read; the Oberrohrdorf regulation 
 
 - **Seam:** One seam at the highest level: observable product behaviour, expressed as the acceptance criteria in section 7 (end-to-end user scenarios, including two or more participants seeing the same state). No lower-level seams are prescribed in this document. Demo mode (7.10) is the means by which these scenarios are played through, interactively and automatically; the choice of tools is made in the technical phase.
 - **A good test** checks only behaviour that a participant or admin can observe (map state, progress bars, vehicle list, history), not internals.
-- **Must be covered:** piece division rule; progress by length; GPS marking in Collect and Control mode and without Start; border halves; manual marking (tap, drag, multi-street trip, whole area with warning); undo with skipped pieces; claims being informational; conflict rule "Collected wins"; isolation of parallel collections; automatic closing; offline queue and sync status.
+- **Must be covered:** piece division rule; progress by length; GPS marking in Collect and Control mode and without Start; border halves; manual marking (tap, drag, multi-street action, whole area with warning); undo with skipped pieces; claims being informational; conflict rule "Collected wins"; isolation of parallel collections; automatic closing; offline queue and sync status.
 - **Prior art:** none (new product).
 - Test data uses a fictional municipality only.
 
