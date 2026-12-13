@@ -15,12 +15,15 @@
     map,
     closed,
     areas,
+    me,
   }: {
     token: string;
     session: () => string;
     map: maplibregl.Map | undefined;
     closed: boolean;
     areas: { id: number; name: string }[];
+    /** The participant's id: marks waiting in the offline queue show at once. */
+    me: number;
   } = $props();
 
   type Measure = { controlled_m: number; collected_m: number; open_m: number; total_m: number };
@@ -120,6 +123,7 @@
     const result = await log!.send({ type: "mark_collected", pieces: targets });
     if (result.ok) {
       message = `${props.street ?? "Strasse"} markiert`;
+      if (result.queued) message += " (gespeichert, wird bei Verbindung gesendet)";
     } else {
       failed = true;
       message = "Markieren hat nicht geklappt. Bitte nochmals tippen.";
@@ -127,7 +131,7 @@
   }
 
   onMount(() => {
-    log = new OperationLog(token, session, onState);
+    log = new OperationLog(token, session, onState, me);
     log.start();
     void loadProgress();
     return () => log?.stop();

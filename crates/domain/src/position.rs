@@ -57,9 +57,32 @@ pub fn is_outdated(age_secs: i64) -> bool {
     age_secs > OUTDATED_AFTER_SECS
 }
 
+/// Positions recorded offline are sent later with their age; older than this they are kept
+/// with this age (a device that was away for days is not trusted with history).
+pub const MAX_RECORDED_AGE_SECS: i64 = 48 * 3600;
+
+/// When a position was recorded, given the server's `now` and the age the device reports
+/// (seconds since it recorded the fix; devices send an age, not a time, so a wrong device
+/// clock does no harm). A missing, negative or absurd age means "just now" or the maximum.
+#[must_use]
+pub fn recorded_at(now: i64, age_secs: Option<i64>) -> i64 {
+    now - age_secs.unwrap_or(0).clamp(0, MAX_RECORDED_AGE_SECS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reported_age_gives_the_original_time_within_limits() {
+        assert_eq!(recorded_at(1000, None), 1000);
+        assert_eq!(recorded_at(1000, Some(90)), 910);
+        assert_eq!(recorded_at(1000, Some(-5)), 1000);
+        assert_eq!(
+            recorded_at(1_000_000, Some(i64::MAX)),
+            1_000_000 - MAX_RECORDED_AGE_SECS
+        );
+    }
 
     fn fix(lon: f64, lat: f64, accuracy_m: Option<f64>) -> Fix {
         Fix {

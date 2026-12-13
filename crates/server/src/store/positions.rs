@@ -51,6 +51,23 @@ impl Store {
         fix: &Fix,
     ) -> Result<(), StoreError> {
         let now = self.now();
+        self.record_position_at(collection_id, vehicle_id, fix, now)
+    }
+
+    /// Like [`Store::record_position`] for a position recorded earlier (sent from the
+    /// offline queue): `recorded_at` is Unix seconds. It always joins the track, but only
+    /// becomes the latest position if it is not older than the current one.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn record_position_at(
+        &mut self,
+        collection_id: i64,
+        vehicle_id: &str,
+        fix: &Fix,
+        recorded_at: i64,
+    ) -> Result<(), StoreError> {
+        let now = recorded_at;
         let tx = self.conn.transaction()?;
         let values = params![
             collection_id,
@@ -65,7 +82,8 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (collection_id, vehicle_id) DO UPDATE SET
                 lon = excluded.lon, lat = excluded.lat,
-                accuracy_m = excluded.accuracy_m, received_at = excluded.received_at",
+                accuracy_m = excluded.accuracy_m, received_at = excluded.received_at
+             WHERE excluded.received_at >= vehicle_position.received_at",
             values,
         )?;
         tx.execute(

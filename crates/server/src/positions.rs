@@ -20,7 +20,8 @@ use axum::{
     routing::get,
 };
 use domain::oplog::State as LogState;
-use domain::position::{Fix, is_outdated};
+use domain::position::{Fix, is_outdated, recorded_at};
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::participant::{ApiError, SharedStore, authenticate, find, lock};
@@ -32,14 +33,26 @@ pub fn router(store: SharedStore) -> Router {
         .with_state(store)
 }
 
+/// What a device sends: the fix and, for a fix recorded while offline and sent later from the
+/// offline queue (FR-38), how many seconds ago it was recorded. An age instead of a time, so
+/// a wrong device clock does no harm; the track keeps the original timing.
+#[derive(Deserialize)]
+struct Shared {
+    #[serde(flatten)]
+    fix: Fix,
+    #[serde(default)]
+    age_secs: Option<i64>,
+}
+
 /// A device shares its fix for the vehicle its participant is in: `200`, `409` without vehicle,
 /// `422 {rejected}` for invalid values, `403` when the collection is closed.
 async fn share(
     State(store): State<SharedStore>,
     Path(token): Path<String>,
     headers: HeaderMap,
-    Json(fix): Json<Fix>,
+    Json(shared): Json<Shared>,
 ) -> Result<Response, ApiError> {
+    let Shared { fix, age_secs } = shared;
     if let Err(reason) = fix.validate() {
         return Ok((
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -53,7 +66,8 @@ async fn share(
     store.ensure_open(c.id)?;
     let state = LogState::from_log(&store.operations(c.id, 0)?);
     let vehicle = state.vehicle_of(me.id).ok_or(ApiError::Conflict)?;
-    store.record_position(c.id, &vehicle.id, &fix)?;
+    let recorded_at = recorded_at(store.now(), age_secs);
+    store.record_position_at(c.id, &vehicle.id, &fix, recorded_at)?;
     Ok(Json(json!({})).into_response())
 }
 

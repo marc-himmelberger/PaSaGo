@@ -10,6 +10,7 @@
   import Positions from "./Positions.svelte";
   import Claims from "./Claims.svelte";
   import Marking from "./Marking.svelte";
+  import SyncStatus from "./SyncStatus.svelte";
   import OverflowMenu from "./OverflowMenu.svelte";
   import Ranking from "./Ranking.svelte";
 
@@ -197,6 +198,7 @@
     {#if view.closed}
       <p class="closed" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
     {/if}
+    <SyncStatus {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} />
     <p data-testid="me">Du bist <strong>{view.me.nickname}</strong></p>
     <Vehicles
       {token}
@@ -212,6 +214,7 @@
       map={readyMap}
       closed={view.closed}
       areas={view.areas}
+      me={view.me.id}
     />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">
