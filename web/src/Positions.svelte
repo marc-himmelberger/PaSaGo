@@ -18,19 +18,24 @@
     session,
     map,
     source = createPositionSource,
+    onFix,
+    sharing = $bindable(false),
   }: {
     token: string;
     session: () => string;
     map: maplibregl.Map | undefined;
     /** Creates the position source; the simulator can pass another one. */
     source?: () => PositionSource;
+    /** Called with every fix of the position source (the run reads the same fixes). */
+    onFix?: (fix: Fix) => void;
+    /** Whether this device shares its position; bind it to read it. */
+    sharing?: boolean;
   } = $props();
 
   const POLL_MS = 3000;
   const SEND_MS = 4000;
 
   let vehicles = $state<VehicleOnMap[]>([]);
-  let sharing = $state(false);
   let message = $state("");
   const markers = new Map<string, { marker: maplibregl.Marker; element: HTMLElement }>();
   let positionSource: PositionSource | undefined;
@@ -68,6 +73,11 @@
     unsupported: "Dieses Gerät kann den Standort nicht bestimmen.",
   } as const;
 
+  /** Starts sharing this device's position (the switch on the page does the same). */
+  export function share() {
+    if (!sharing) start();
+  }
+
   function start() {
     message = "";
     positionSource = source();
@@ -76,6 +86,7 @@
       (fix) => {
         const first = !lastFix;
         lastFix = fix;
+        onFix?.(fix);
         if (positionSource?.sendEveryFix) sendQueue = sendQueue.then(() => send(fix));
         else if (first) void send(fix);
       },

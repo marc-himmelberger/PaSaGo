@@ -30,7 +30,7 @@ pub struct SectionPiece {
 
 /// A piece as the browser sends it (the properties of the collection's pieces, with `[lon, lat]` points).
 #[derive(Debug, Deserialize)]
-struct WirePiece {
+pub(crate) struct WirePiece {
     way: i64,
     index: i64,
     geometry: Vec<[f64; 2]>,

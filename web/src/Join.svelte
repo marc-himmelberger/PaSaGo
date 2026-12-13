@@ -10,6 +10,7 @@
   import Positions from "./Positions.svelte";
   import Claims from "./Claims.svelte";
   import Marking from "./Marking.svelte";
+  import Run from "./Run.svelte";
   import SyncStatus from "./SyncStatus.svelte";
   import OverflowMenu from "./OverflowMenu.svelte";
   import Ranking from "./Ranking.svelte";
@@ -52,6 +53,10 @@
   // Set once the map has loaded, so the position markers can be added.
   let readyMap = $state<maplibregl.Map>();
   let drawing = false;
+  // The position switch and the run: the run reads the fixes of the same position source.
+  let positions = $state<ReturnType<typeof Positions>>();
+  let run = $state<ReturnType<typeof Run>>();
+  let sharing = $state(false);
 
   const headers = () => ({ "X-Session": sessionStorage.getItem(sessionKey) ?? "" });
 
@@ -207,7 +212,14 @@
       participants={view.participants}
       refresh={loadView}
     />
-    <Positions {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} map={readyMap} />
+    <Positions
+      bind:this={positions}
+      bind:sharing
+      {token}
+      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      map={readyMap}
+      onFix={(fix) => run?.onFix(fix)}
+    />
     <Marking
       {token}
       session={() => sessionStorage.getItem(sessionKey) ?? ""}
@@ -215,6 +227,15 @@
       closed={view.closed}
       areas={view.areas}
       me={view.me.id}
+    />
+    <Run
+      bind:this={run}
+      {token}
+      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      me={view.me.id}
+      closed={view.closed}
+      {sharing}
+      share={() => positions?.share()}
     />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">

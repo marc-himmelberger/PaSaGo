@@ -50,6 +50,7 @@ export function geolocationSource(): PositionSource {
           onFix({
             lon: p.coords.longitude,
             lat: p.coords.latitude,
+            at_s: p.timestamp / 1000,
             ...(Number.isFinite(p.coords.accuracy) ? { accuracy_m: p.coords.accuracy } : {}),
           }),
         (e) => {

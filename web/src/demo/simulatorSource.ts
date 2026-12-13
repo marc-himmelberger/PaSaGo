@@ -100,7 +100,9 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
     if (!sim || !deliver) return;
     sim.drive(input("d", "a"), input("w", "s"), options.tickMs / 1000);
     const [lon, lat, accuracy] = sim.fix();
-    const fix: Fix = { lon, lat, ...(Number.isFinite(accuracy) ? { accuracy_m: accuracy } : {}) };
+    // The simulator's own clock (one tick per fix), so scripted runs do not depend on real time.
+    const at_s = ((fixes.length + 1) * options.tickMs) / 1000;
+    const fix: Fix = { lon, lat, ...(Number.isFinite(accuracy) ? { accuracy_m: accuracy } : {}), at_s };
     fixes.push(fix);
     deliver(fix);
   };

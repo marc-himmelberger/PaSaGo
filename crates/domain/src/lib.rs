@@ -10,6 +10,7 @@ pub mod oplog;
 pub mod position;
 pub mod queue;
 pub mod ranking;
+pub mod run;
 pub mod simulation;
 pub mod tap;
 
