@@ -135,6 +135,10 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 **FR-1** The Platform Admin can create a municipality by selecting it and importing its streets from public map data.
 - AC: Given a municipality is selected, when the import finishes, then its streets are shown on the map and divided into pieces.
 
+**FR-1a** Each import of street data creates a new **street data version** of the municipality, based on current public map data. An area layout belongs to the street data version it was drawn on. Importing again (re-import) creates a further version and never changes existing versions, layouts or collections. A new area layout is created on the chosen (usually the latest) version.
+- AC: Given a municipality with a layout, when its street data is imported again, then the existing layout and all collections remain unchanged and a new street data version is available.
+- AC: Given an export from an older street data version, when it is imported on a newer version, then the pieces whose streets changed are listed to the admin for review.
+
 **FR-2** Piece division is automatic: a street up to 20 m is one piece; a longer street is divided into equal pieces of about 10 m.
 - AC: Given a 100 m street, then it has 10 pieces of equal length. Given an 18 m street, then it has 1 piece. Given a 25 m street, then it has pieces of roughly 10 m (equal length, not leaving a tiny remainder).
 
@@ -278,6 +282,13 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 **FR-43** Demo mode is available **locally and in automated tests only** in the MVP. It is not reachable in the production environment.
 - AC: Given the production environment, then no demo collection can be created and no simulated vehicle can be added.
 
+### 7.11 GPS diagnostics **[MVP]**
+
+**FR-44** A Platform Admin can open a **GPS diagnostics page** on any device, also in the production environment. It shows what the browser delivers: current position and accuracy, update frequency, whether the screen is kept awake, and interruptions (e.g. when the screen locks or the page goes to the background), so that real-world GPS behaviour can be assessed on real phones.
+- AC: Given a Platform Admin on a phone, when the diagnostics page is open and the phone moves, then position, accuracy and update times are shown live.
+- AC: Given the screen locks or the page goes to the background, then the interruption is recorded and shown with its time.
+- AC: Given a participant link, then the diagnostics page is not reachable.
+
 ## 8. Non-Functional Requirements
 
 | ID | Requirement |
@@ -307,6 +318,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 | MVP | Progress bars (overall and per area), ranking in overflow menu |
 | MVP | History of own changes with undo; action log |
 | MVP | Short offline tolerance with sync status |
+| MVP | GPS diagnostics page for Platform Admins |
 | MVP | Demo mode with keyboard-steered simulated vehicles, scriptable for automated end-to-end tests (local and tests only) |
 
 ## 10. Success Criteria (MVP)
@@ -326,6 +338,7 @@ Measured in a real pilot collection:
 | Automatic route suggestions | |
 | Optimising the area division | |
 | Statistics and analysis of past collections, hot spots | GPS tracks are stored in the MVP but not analysed. |
+| Automatic transfer of existing area layouts to a newer street data version | Not in the MVP; layouts are redrawn or imported with a review of changed pieces (FR-1a). |
 | Import of external area data (e.g. swisstopo) | Dropped: areas are defined in PaSaGo itself because of the border-street logic. Export and import of PaSaGo's own format are in the MVP (FR-10, FR-10a). |
 | "Jump to the next open piece" | |
 | Deleting collections and tracks | Not planned: data is kept permanently. (Area layouts can be deleted, FR-6a.) |

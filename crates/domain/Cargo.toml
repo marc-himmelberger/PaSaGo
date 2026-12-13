@@ -1,0 +1,11 @@
+[package]
+name = "domain"
+version = "0.0.0"
+description = "PaSaGo domain logic: pure Rust without I/O, runs natively and as WASM."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

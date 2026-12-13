@@ -1,0 +1,18 @@
+[package]
+name = "client-wasm"
+version = "0.0.0"
+description = "WASM bridge that exposes the domain logic to the browser."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+domain.workspace = true
+wasm-bindgen = "0.2"
+
+[lints]
+workspace = true

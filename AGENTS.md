@@ -9,6 +9,16 @@
 - If a term you need is missing or seems wrong, raise it and update the glossary first. Do not invent a new term silently.
 - If a document contradicts the glossary, the glossary wins.
 
+## Engineering rules
+
+Architecture decisions are in `docs/adr/`, the milestone order in `docs/roadmap.md`, requirements in `docs/product/PRD.md`.
+
+- **Domain logic lives only in the Rust `domain` crate** (pure, no I/O, runs natively and as WASM). The TypeScript shell contains no domain logic (ADR 0001).
+- **Browser location APIs (Geolocation, Wake Lock) are used in exactly one place: the position source.** Everything else gets positions through the position source interface (real, keyboard simulator, script). This keeps a later native wrapper (Capacitor) a drop-in.
+- **Demo mode and the simulator are not compiled into production builds** (PRD FR-43).
+- Only fictional data in the repository; never real personal, location or access data.
+- The CI must be green before a milestone counts as done: `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, WASM build.
+
 ## Agent skills
 
 ### Issue tracker

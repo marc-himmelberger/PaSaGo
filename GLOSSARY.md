@@ -10,6 +10,10 @@ PaSaGo coordinates paper collections (Papiersammlungen) in Swiss municipalities 
 A political municipality with its permanent street data and one or more area layouts.
 _Avoid_: Town, village, Ort
 
+**Street Data Version** (Strassendaten-Version):
+A snapshot of a municipality's streets from one import of public map data. An area layout belongs to exactly one version.
+_Avoid_: Map version, OSM data
+
 **Area Layout** (Gebietsaufteilung):
 A named division of a municipality into areas, with its own border halves and street markings, e.g. one per association. A municipality can have several.
 _Avoid_: Setup, configuration, plan

@@ -22,10 +22,19 @@ PaSaGo makes paper collections (Papiersammlungen) in Swiss municipalities simple
 
 - [Product Requirements (PRD)](docs/product/PRD.md)
 - [Glossary](GLOSSARY.md)
+- [Architecture decisions](docs/adr/)
 
 ## Getting started
 
-Not available yet.
+Requires [rustup](https://rustup.rs); the pinned toolchain (`rust-toolchain.toml`) is installed automatically on first use.
+
+```sh
+cargo test --workspace                                      # tests
+cargo run -p server                                         # server on 127.0.0.1:3000, GET /health
+cargo build -p client-wasm --target wasm32-unknown-unknown  # WASM bridge
+```
+
+The browser UI and the end-to-end tests are not set up yet.
 
 ## Contributing
 
