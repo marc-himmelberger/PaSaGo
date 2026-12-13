@@ -122,7 +122,10 @@ impl From<crate::tap::WirePiece> for RunPiece {
 /// If the pieces are not valid JSON of the expected shape.
 pub fn run_from_json(mode: RunMode, pieces_json: &str) -> Result<Run, serde_json::Error> {
     let wire: Vec<crate::tap::WirePiece> = serde_json::from_str(pieces_json)?;
-    Ok(Run::new(mode, wire.into_iter().map(RunPiece::from).collect()))
+    Ok(Run::new(
+        mode,
+        wire.into_iter().map(RunPiece::from).collect(),
+    ))
 }
 
 /// For the browser: [`Run::push`] with the fix as JSON; returns the targets as JSON.
