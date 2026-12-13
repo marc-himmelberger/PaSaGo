@@ -163,6 +163,21 @@ _Avoid_: Hamburger menu, burger menu, settings menu
 
 ### Driving
 
+**Snapping** (Einrasten):
+Assigning a position to the nearest point on a piece of the street network, if that point is within the snapping distance. A position with no piece within the snapping distance is not snapped and marks nothing.
+_Avoid_: Map matching, rounding
+
+**Snapping Distance** (Einrastdistanz):
+The one tunable maximum distance between a position and a piece for snapping (normal GPS error).
+
+**Implausible Position** (unplausible Position):
+A position that cannot be reached from the previous plausible position at the maximum plausible speed (60 km/h), measured along the street network, not in a straight line. It is ignored.
+_Avoid_: Outlier, bad fix
+
+**Driven Share** (gefahrener Anteil):
+The part of a piece's length that a vehicle has measurably driven in one run. At least 50 % marks the piece.
+_Avoid_: Coverage, progress (progress is a different term)
+
 **Run** (Fahrt):
 One drive of a vehicle between Start and Stop, in either Collect or Control mode.
 _Avoid_: Trip, session
@@ -180,6 +195,10 @@ _Avoid_: Test mode, simulation
 **Simulated Vehicle** (simuliertes Fahrzeug):
 A vehicle whose position source is the keyboard simulator instead of a real device. It reports positions through the position source interface like a real one. Only exists in demo mode.
 _Avoid_: Fake vehicle, bot, dummy
+
+**Script interface** (Skript-Schnittstelle):
+`window.pasagoScript` in demo builds: lets automated tests drive a simulated vehicle (keys, jump, ticks instead of the clock) like the keyboard does. Everything else a user does is done on the normal page.
+_Avoid_: Test hook, backdoor, automation API
 
 **Position Noise** (Positionsrauschen):
 The random inaccuracy the simulator adds to the true position of a simulated vehicle, as real GPS does. It is reproducible: the same seed gives the same noise.
