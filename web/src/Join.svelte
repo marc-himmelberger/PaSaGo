@@ -8,6 +8,7 @@
   import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
   import Positions from "./Positions.svelte";
+  import Claims from "./Claims.svelte";
 
   let { token }: { token: string } = $props();
 
@@ -199,6 +200,7 @@
       refresh={loadView}
     />
     <Positions {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} map={readyMap} />
+    <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
         <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>

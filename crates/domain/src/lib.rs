@@ -357,9 +357,196 @@ pub fn area_progress(pieces: &[ProgressPiece], area_id: i64) -> Progress {
     progress
 }
 
+/// How far (in metres) the shape and length of a piece may differ between two
+/// street data versions for it to still count as the same piece. It absorbs
+/// rounding of coordinates, not real changes of a street.
+pub const PIECE_MATCH_TOLERANCE_M: f64 = 1.0;
+
+/// A piece as far as matching across street data versions needs it. Piece ids
+/// are not stable across versions, so the street name and geometry decide.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PieceShape {
+    pub street_name: Option<String>,
+    pub geometry: Vec<Coord>,
+}
+
+/// The counterpart of an old piece in the new version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PieceMatch {
+    /// Index into the list of new pieces.
+    pub index: usize,
+    /// The new piece runs in the opposite direction, so its left and right
+    /// halves are the old piece's right and left halves.
+    pub reversed: bool,
+}
+
+/// Metres per degree of latitude (and of longitude at the equator).
+const METRES_PER_DEGREE: f64 = 111_194.93;
+
+/// Distance in metres from `p` to the polyline, on a local flat projection
+/// (accurate enough for pieces of a few metres to a few hundred metres).
+fn distance_to_polyline_m(p: Coord, line: &[Coord]) -> f64 {
+    let kx = METRES_PER_DEGREE * p.lat.to_radians().cos();
+    let project = |c: Coord| ((c.lon - p.lon) * kx, (c.lat - p.lat) * METRES_PER_DEGREE);
+    let mut best = f64::INFINITY;
+    for pair in line.windows(2) {
+        let (ax, ay) = project(pair[0]);
+        let (bx, by) = project(pair[1]);
+        let (dx, dy) = (bx - ax, by - ay);
+        let len2 = dx * dx + dy * dy;
+        let t = if len2 > 0.0 {
+            ((-ax * dx - ay * dy) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        best = best.min((ax + t * dx).hypot(ay + t * dy));
+    }
+    if line.len() == 1 {
+        let (x, y) = project(line[0]);
+        best = x.hypot(y);
+    }
+    best
+}
+
+fn within_tolerance(a: &[Coord], b: &[Coord]) -> bool {
+    a.iter()
+        .all(|&p| distance_to_polyline_m(p, b) <= PIECE_MATCH_TOLERANCE_M)
+}
+
+/// Finds, for each old piece, its counterpart among the new pieces (PRD FR-1a).
+///
+/// Two pieces are the same if they have the same street name, their lengths
+/// differ by at most [`PIECE_MATCH_TOLERANCE_M`] and every point of each lies
+/// within that distance of the other, in either direction. A new piece is the
+/// counterpart of at most one old piece. Old pieces without counterpart (the
+/// result is `None`) are the changed pieces.
+#[must_use]
+pub fn match_pieces(old: &[PieceShape], new: &[PieceShape]) -> Vec<Option<PieceMatch>> {
+    use std::collections::HashMap;
+    let mut by_name: HashMap<Option<&str>, Vec<usize>> = HashMap::new();
+    for (i, piece) in new.iter().enumerate() {
+        by_name
+            .entry(piece.street_name.as_deref())
+            .or_default()
+            .push(i);
+    }
+    let lengths: Vec<f64> = new.iter().map(|p| polyline_length_m(&p.geometry)).collect();
+    let mut taken = vec![false; new.len()];
+    old.iter()
+        .map(|o| {
+            let (&first, &last) = (o.geometry.first()?, o.geometry.last()?);
+            let length = polyline_length_m(&o.geometry);
+            let candidates = by_name.get(&o.street_name.as_deref())?;
+            let index = candidates.iter().copied().find(|&i| {
+                !taken[i]
+                    && (lengths[i] - length).abs() <= PIECE_MATCH_TOLERANCE_M
+                    && within_tolerance(&o.geometry, &new[i].geometry)
+                    && within_tolerance(&new[i].geometry, &o.geometry)
+            })?;
+            taken[index] = true;
+            let n = &new[index].geometry;
+            let reversed = n.first().zip(n.last()).is_some_and(|(&nf, &nl)| {
+                distance_m(first, nl) + distance_m(last, nf)
+                    < distance_m(first, nf) + distance_m(last, nl)
+            });
+            Some(PieceMatch { index, reversed })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shape(name: Option<&str>, points: &[(f64, f64)]) -> PieceShape {
+        PieceShape {
+            street_name: name.map(str::to_owned),
+            geometry: points
+                .iter()
+                .map(|&(lon, lat)| Coord { lon, lat })
+                .collect(),
+        }
+    }
+
+    const SPAN: f64 = 0.0000899; // about 10 m of latitude
+
+    #[test]
+    fn a_piece_with_the_same_street_and_geometry_is_found_even_at_another_index() {
+        let at = |n: f64| {
+            shape(
+                Some("Hauptstrasse"),
+                &[(8.0, 47.0 + n * SPAN), (8.0, 47.0 + (n + 1.0) * SPAN)],
+            )
+        };
+        let old = [at(6.0)];
+        let new = [at(0.0), at(6.0)];
+        assert_eq!(
+            match_pieces(&old, &new),
+            vec![Some(PieceMatch {
+                index: 1,
+                reversed: false
+            })]
+        );
+    }
+
+    #[test]
+    fn a_renamed_moved_or_resized_piece_has_no_counterpart() {
+        let line = [(8.0, 47.0), (8.0, 47.0 + SPAN)];
+        let old = [shape(Some("Kurzgasse"), &line)];
+        let renamed = [shape(Some("Kurzweg"), &line)];
+        let unnamed = [shape(None, &line)];
+        let moved = [shape(
+            Some("Kurzgasse"),
+            &[(8.0003, 47.0), (8.0003, 47.0 + SPAN)],
+        )];
+        let longer = [shape(
+            Some("Kurzgasse"),
+            &[(8.0, 47.0), (8.0, 47.0 + 2.0 * SPAN)],
+        )];
+        for new in [renamed, unnamed, moved, longer] {
+            assert_eq!(match_pieces(&old, &new), vec![None]);
+        }
+        assert_eq!(match_pieces(&old, &[]), vec![None]);
+    }
+
+    #[test]
+    fn small_coordinate_differences_do_not_count_as_a_change() {
+        let old = [shape(Some("A"), &[(8.0, 47.0), (8.0, 47.0 + SPAN)])];
+        let new = [shape(
+            Some("A"),
+            &[(8.000_002, 47.000_000_3), (8.000_002, 47.0 + SPAN)],
+        )];
+        assert!(match_pieces(&old, &new)[0].is_some());
+    }
+
+    #[test]
+    fn a_reversed_piece_is_found_and_flagged() {
+        let old = [shape(Some("A"), &[(8.0, 47.0), (8.0, 47.0 + SPAN)])];
+        let new = [shape(Some("A"), &[(8.0, 47.0 + SPAN), (8.0, 47.0)])];
+        assert_eq!(
+            match_pieces(&old, &new),
+            vec![Some(PieceMatch {
+                index: 0,
+                reversed: true
+            })]
+        );
+    }
+
+    #[test]
+    fn a_new_piece_is_the_counterpart_of_only_one_old_piece() {
+        let line = [(8.0, 47.0), (8.0, 47.0 + SPAN)];
+        let old = [shape(Some("A"), &line), shape(Some("A"), &line)];
+        let new = [shape(Some("A"), &line)];
+        let m = match_pieces(&old, &new);
+        assert_eq!(m.iter().filter(|m| m.is_some()).count(), 1);
+    }
+
+    #[test]
+    fn a_piece_without_geometry_has_no_counterpart() {
+        let old = [shape(Some("A"), &[])];
+        let new = [shape(Some("A"), &[(8.0, 47.0), (8.0, 47.0 + SPAN)])];
+        assert_eq!(match_pieces(&old, &new), vec![None]);
+    }
 
     fn progress_piece(
         length_m: f64,

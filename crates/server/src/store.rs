@@ -67,7 +67,7 @@ mod layout_import;
 mod markings;
 mod oplog;
 mod positions;
-pub use layout_import::LayoutImportError;
+pub use layout_import::{ChangedPiece, ImportedLayout, LayoutImportError, LayoutReview};
 pub use markings::{EditOutcome, LayoutPiece};
 pub use oplog::AppendOutcome;
 pub use positions::StoredPosition;

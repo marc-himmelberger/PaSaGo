@@ -21,7 +21,7 @@
     refresh: () => void;
   } = $props();
 
-  let current = $state<CollectionState>({ vehicles: [], last_seq: 0 });
+  let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {} });
   let teamName = $state("");
   let icon = $state<VehicleIconId | "">("");
   let error = $state("");
