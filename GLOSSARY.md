@@ -39,7 +39,7 @@ A part of an area layout, defined by a polygon, that a vehicle can claim. Typica
 _Avoid_: Zone, district, region, route
 
 **Street Section** (Strassenabschnitt):
-A street between two intersections. The group that is ticked off manually.
+A street between two intersections. The group of pieces that one tap marks (within the tapped area).
 _Avoid_: Route, segment, road
 
 **Piece** (Stück):
@@ -57,6 +57,10 @@ _Avoid_: Edge piece, boundary segment
 **Marking** (Markierung):
 A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout.
 _Avoid_: Flag, tag, blocklist
+
+**Mark** (markieren):
+To set Open pieces to Collected by hand (a tap on a street section) or later by GPS. It is an operation in the operation log; it never lowers a status. Not to be confused with a Marking, which is a label of an area layout.
+_Avoid_: Tick (in code), check off, flag
 
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.

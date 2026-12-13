@@ -19,6 +19,16 @@ pub fn derive_state(log_json: &str) -> Result<String, JsError> {
     domain::oplog::state_from_json(log_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The pieces a tap marks (see `domain::tap`): `pieces_json` is the list of the collection's
+/// pieces, `tap_json` is `{"way", "index", "side"?}`; returns the targets as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError> {
+    domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

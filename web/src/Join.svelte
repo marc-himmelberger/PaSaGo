@@ -5,10 +5,11 @@
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
   import { preloadBaseMap } from "./mapCache";
-  import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
+  import { STATUSES, areaColor, baseMapStyle, collectionPieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
   import Positions from "./Positions.svelte";
   import Claims from "./Claims.svelte";
+  import Marking from "./Marking.svelte";
 
   let { token }: { token: string } = $props();
 
@@ -116,7 +117,7 @@
         paint: { "fill-color": ["get", "color"], "fill-opacity": 0.12 },
       });
       m.addSource("pieces", { type: "geojson", data: pieces });
-      for (const layer of pieceLayers()) m.addLayer(layer);
+      for (const layer of collectionPieceLayers()) m.addLayer(layer);
       new maplibregl.Marker({ color: "#222" })
         .setLngLat([current.collection_point.lon, current.collection_point.lat])
         .addTo(m);
@@ -200,6 +201,13 @@
       refresh={loadView}
     />
     <Positions {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} map={readyMap} />
+    <Marking
+      {token}
+      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      map={readyMap}
+      closed={view.closed}
+      areas={view.areas}
+    />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
