@@ -157,6 +157,55 @@ impl Store {
         })
     }
 
+    /// Creates a municipality without street data, or renames the existing one
+    /// with the same OSM relation.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn create_municipality(&mut self, m: &MunicipalityRef) -> Result<Municipality, StoreError> {
+        let tx = self.conn.transaction()?;
+        let id = upsert_municipality(&tx, m)?;
+        tx.commit()?;
+        Ok(Municipality {
+            id,
+            osm_relation_id: m.osm_relation_id,
+            name: m.name.clone(),
+        })
+    }
+
+    /// The municipality with this id, if any.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn municipality(&self, id: i64) -> Result<Option<Municipality>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, osm_relation_id, name FROM municipality WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(Municipality {
+                        id: r.get(0)?,
+                        osm_relation_id: r.get(1)?,
+                        name: r.get(2)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    /// Number of pieces of a version.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn piece_count(&self, version_id: i64) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM piece WHERE version_id = ?1",
+            [version_id],
+            |r| r.get(0),
+        )?)
+    }
+
     /// All municipalities.
     ///
     /// # Errors

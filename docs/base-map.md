@@ -24,4 +24,4 @@ Demo municipality: `tiles/build-demo.sh` (Docker and Python 3) converts `crates/
 
 ## Demo data
 
-The `demo` cargo feature of the server (not part of production builds, FR-43) adds `server::demo::seed`; with `PASAGO_DEMO=1` the server starts on an in-memory database with Musterhausen and made-up statuses. The e2e tests run the server like this.
+The `demo` cargo feature of the server (not part of production builds, FR-43) adds `server::demo::seed`; with `PASAGO_DEMO=1` the server starts on an in-memory database with Musterhausen and made-up statuses. The e2e tests run a second server like this (port 4175, see `e2e/playwright.config.ts`) for the map tests; the admin tests use their own server without demo data.

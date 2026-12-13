@@ -9,8 +9,8 @@ use server::web::{AppDirs, app};
 /// `server import --relation <osm relation id> --name <name> [--db <file>] [--overpass <url>]`
 ///
 /// Platform Admin function: imports the current streets of a municipality as a
-/// new street data version. Not exposed over HTTP until the admin password
-/// exists (M2).
+/// new street data version. Run locally by the operator; the HTTP equivalent
+/// is `POST /api/admin/municipalities/{id}/import` (admin password).
 fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut relation = None;
     let mut name = None;
@@ -61,6 +61,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("import") {
         return run_import(&args[1..]);
     }
+    // Fails clearly at start if the operator has not configured the admin password.
+    let admin_config = server::admin::AdminConfig::from_env()?;
+    let store = Arc::new(Mutex::new(open_store()?));
+    let source = Arc::new(server::import::OverpassSource::new(
+        std::env::var("PASAGO_OVERPASS_URL")
+            .unwrap_or_else(|_| server::overpass::DEFAULT_ENDPOINT.to_owned()),
+    ));
+    let admin = server::admin::router(admin_config, store.clone(), source);
     let address = std::env::var("PASAGO_ADDRESS").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
     let dirs = AppDirs {
         web: PathBuf::from(
@@ -70,9 +78,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             std::env::var("PASAGO_TILES_DIR").unwrap_or_else(|_| "tiles".to_owned()),
         ),
     };
-    let store = open_store()?;
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("listening on {address}");
-    axum::serve(listener, app(Arc::new(Mutex::new(store)), &dirs)).await?;
+    axum::serve(listener, app(store, &dirs).nest("/api/admin", admin)).await?;
     Ok(())
 }
