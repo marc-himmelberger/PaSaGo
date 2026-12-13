@@ -80,6 +80,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("listening on {address}");
-    axum::serve(listener, app(store, &dirs).nest("/api/admin", admin)).await?;
+    let app = app(store.clone(), &dirs).nest("/api/admin", admin);
+    // Demo collections can only be created by a demo build that runs in demo mode (PRD FR-43).
+    #[cfg(feature = "demo")]
+    let app = if std::env::var("PASAGO_DEMO").is_ok_and(|v| v == "1") {
+        app.nest("/api", server::demo::router(store))
+    } else {
+        app
+    };
+    axum::serve(listener, app).await?;
     Ok(())
 }

@@ -6,6 +6,7 @@
 pub mod closing;
 pub mod oplog;
 pub mod position;
+pub mod simulation;
 pub mod tap;
 
 /// Streets up to this length are a single piece (PRD FR-2).

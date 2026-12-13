@@ -46,7 +46,8 @@ export default defineConfig({
       cwd: "..",
       env: {
         PASAGO_ADDRESS: demoAddress,
-        PASAGO_WEB_DIR: "web/dist",
+        // The demo flavour of the page (keyboard simulator); the other server serves the production flavour.
+        PASAGO_WEB_DIR: "web/dist-demo",
         PASAGO_TILES_DIR: "tiles",
         PASAGO_DEMO: "1",
         PASAGO_ADMIN_PASSWORD: ADMIN_PASSWORD,

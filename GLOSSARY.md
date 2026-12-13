@@ -168,3 +168,15 @@ Run mode in which driven Collected pieces become Controlled; Open pieces stay Op
 **Demo mode** (Demo-Modus):
 A collection with keyboard-steered simulated vehicles on the fictional demo municipality, for demos and automated tests.
 _Avoid_: Test mode, simulation
+
+**Simulated Vehicle** (simuliertes Fahrzeug):
+A vehicle whose position source is the keyboard simulator instead of a real device. It reports positions through the position source interface like a real one. Only exists in demo mode.
+_Avoid_: Fake vehicle, bot, dummy
+
+**Position Noise** (Positionsrauschen):
+The random inaccuracy the simulator adds to the true position of a simulated vehicle, as real GPS does. It is reproducible: the same seed gives the same noise.
+_Avoid_: Jitter, error
+
+**Jump** (Sprung):
+A deliberately injected implausible position of a simulated vehicle (far away from the previous one within a moment), used to test that implausible positions mark nothing.
+_Avoid_: Teleport, glitch
