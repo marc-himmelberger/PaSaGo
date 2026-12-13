@@ -26,8 +26,8 @@ export async function loadDomain(): Promise<{
   history: (logJson: string, participant: number) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
-  /** Starts a run in collect mode on the collection's pieces (JSON, as for `tapTargets`). */
-  startRun: (piecesJson: string) => GpsRun;
+  /** Starts a run in `"collect"` or `"control"` mode on the collection's pieces (JSON, as for `tapTargets`). */
+  startRun: (mode: string, piecesJson: string) => GpsRun;
   /** The area ranking (see `domain::ranking`): areas' progress as JSON list, the state's `claims` as JSON. */
   rankAreas: (areasJson: string, claimsJson: string) => string;
   /** Offline queue operations (see `domain::queue`): each takes the stored queue and returns the new one. */
@@ -47,7 +47,7 @@ export async function loadDomain(): Promise<{
     history,
     tapTargets: tap_targets,
     rankAreas: rank_areas,
-    startRun: (json) => new GpsRun(json),
+    startRun: (mode, json) => new GpsRun(mode, json),
     queue: {
       pushOperation: queue_push_operation,
       pushPosition: queue_push_position,

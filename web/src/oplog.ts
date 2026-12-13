@@ -39,6 +39,7 @@ export type OperationKind =
   | { type: "leave_vehicle" }
   | { type: "claim_area"; area_id: number }
   | { type: "mark_collected"; pieces: PieceTarget[] }
+  | { type: "mark_controlled"; pieces: PieceTarget[] }
   | { type: "undo"; target: string };
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };

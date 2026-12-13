@@ -18,6 +18,8 @@ use crate::oplog::{LogEntry, OperationKind, State, StatusChange, UndoInfo};
 pub enum ActionKind {
     /// Marked pieces as Collected by hand.
     MarkCollected,
+    /// Marked pieces as Controlled (control run).
+    MarkControlled,
 }
 
 /// The action kind of an operation kind, or `None` if it is not an undoable action
@@ -26,6 +28,7 @@ pub enum ActionKind {
 pub fn action_kind(kind: &OperationKind) -> Option<ActionKind> {
     match kind {
         OperationKind::MarkCollected { .. } => Some(ActionKind::MarkCollected),
+        OperationKind::MarkControlled { .. } => Some(ActionKind::MarkControlled),
         _ => None,
     }
 }
@@ -119,6 +122,13 @@ mod tests {
             entry(4, "d", 1, mark(10, 2)),
             entry(5, "u", 1, OperationKind::Undo { target: "a".into() }),
         ]
+    }
+
+    #[test]
+    fn a_control_run_is_an_action_of_its_own() {
+        let kind = OperationKind::MarkControlled { pieces: vec![] };
+        assert_eq!(action_kind(&kind), Some(ActionKind::MarkControlled));
+        assert_eq!(kind_name(&kind), "mark_controlled");
     }
 
     #[test]

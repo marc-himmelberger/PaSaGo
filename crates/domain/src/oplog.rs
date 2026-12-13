@@ -135,6 +135,11 @@ pub enum OperationKind {
     /// Open pieces change: Collected wins over Open and a piece never goes back (FR-39).
     /// The server checks that the pieces belong to the collection.
     MarkCollected { pieces: Vec<PieceTarget> },
+    /// Marks pieces (or halves) as Controlled by a control run (PRD FR-22). Only Collected
+    /// pieces change: Open stays Open (nothing was collected to control) and Controlled
+    /// stays Controlled, so applying it twice, or after someone else did, is harmless.
+    /// The server checks that the pieces belong to the collection.
+    MarkControlled { pieces: Vec<PieceTarget> },
     /// Undoes one of the author's own earlier actions (PRD FR-33, FR-34, ADR 0003: undo is
     /// an operation in the log). Only pieces still in the state that action created are
     /// reverted; the others are skipped and counted (see [`UndoInfo`]).
@@ -317,11 +322,26 @@ impl State {
                 Ok(())
             }
             OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
-            OperationKind::MarkCollected { pieces } => {
-                self.mark_collected(&operation.id, pieces).inspect(|()| {
+            OperationKind::MarkCollected { pieces } => self
+                .mark(
+                    &operation.id,
+                    pieces,
+                    PieceStatus::Open,
+                    PieceStatus::Collected,
+                )
+                .inspect(|()| {
                     self.authors.insert(operation.id.clone(), operation.author);
-                })
-            }
+                }),
+            OperationKind::MarkControlled { pieces } => self
+                .mark(
+                    &operation.id,
+                    pieces,
+                    PieceStatus::Collected,
+                    PieceStatus::Controlled,
+                )
+                .inspect(|()| {
+                    self.authors.insert(operation.id.clone(), operation.author);
+                }),
             OperationKind::Undo { target } => self.undo(&operation.id, operation.author, target),
         };
         match result {
@@ -401,7 +421,14 @@ impl State {
         Ok(())
     }
 
-    fn mark_collected(&mut self, id: &str, targets: &[PieceTarget]) -> Result<(), Rejection> {
+    /// Moves the targeted halves that are in state `from` to `to`; the others stay as they are.
+    fn mark(
+        &mut self,
+        id: &str,
+        targets: &[PieceTarget],
+        from: PieceStatus,
+        to: PieceStatus,
+    ) -> Result<(), Rejection> {
         if targets.is_empty() {
             return Err(Rejection::NoPieces);
         }
@@ -420,16 +447,16 @@ impl State {
                 .unwrap_or(HalfStatuses::OPEN);
             let changed: Vec<Side> = sides
                 .into_iter()
-                .filter(|side| *statuses.side(*side) == PieceStatus::Open)
+                .filter(|side| *statuses.side(*side) == from)
                 .collect();
             for side in &changed {
-                *statuses.side(*side) = PieceStatus::Collected;
+                *statuses.side(*side) = to;
             }
             if changed.is_empty() {
                 continue;
             }
             self.pieces.insert(target.piece(), statuses);
-            // Both halves of a whole piece go from Open to Collected: one change.
+            // Both halves of a whole piece change in the same way: one change.
             let side = if changed.len() == 2 {
                 None
             } else {
@@ -439,8 +466,8 @@ impl State {
                 way: target.way,
                 index: target.index,
                 side,
-                before: PieceStatus::Open,
-                after: PieceStatus::Collected,
+                before: from,
+                after: to,
             });
         }
         self.changes.insert(id.to_owned(), changes);
@@ -981,6 +1008,68 @@ mod tests {
         assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Collected);
         // m1 stays undone; m2 can be undone by its author.
         assert_eq!(s.apply(&undo("u2", 2, "m2")), Outcome::Applied);
+        assert!(s.pieces.is_empty());
+    }
+
+    fn control(id: &str, author: i64, pieces: &[(i64, i64, Option<Side>)]) -> Operation {
+        let OperationKind::MarkCollected { pieces } = mark(id, author, pieces).kind else {
+            unreachable!()
+        };
+        op(id, author, OperationKind::MarkControlled { pieces })
+    }
+
+    #[test]
+    fn control_changes_only_collected_pieces() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        // Piece 1 is Open and stays Open; piece 0 is Collected and becomes Controlled.
+        assert_eq!(
+            s.apply(&control("c", 2, &[(10, 0, None), (10, 1, None)])),
+            Outcome::Applied
+        );
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Controlled);
+        assert_eq!(status_of(&s, 10, 1).0, PieceStatus::Open);
+        assert_eq!(s.changes_of("c").len(), 1);
+        // Collecting does not touch a Controlled piece, and control is idempotent.
+        s.apply(&mark("m2", 1, &[(10, 0, None)]));
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Controlled);
+        s.apply(&control("c2", 2, &[(10, 0, None)]));
+        assert!(s.changes_of("c2").is_empty());
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Controlled);
+        let once = s.clone();
+        assert_eq!(
+            s.apply(&control("c", 2, &[(10, 0, None)])),
+            Outcome::Duplicate
+        );
+        assert_eq!(s, once);
+    }
+
+    #[test]
+    fn control_of_a_half_changes_only_that_half() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        s.apply(&control("c", 2, &[(10, 0, Some(Side::Left))]));
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Controlled, PieceStatus::Collected)
+        );
+    }
+
+    #[test]
+    fn undo_of_a_control_run_restores_collected_and_skips_changed_pieces() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None), (10, 1, None)]));
+        s.apply(&control("c", 2, &[(10, 0, None), (10, 1, None)]));
+        // Only the author can undo it; the other author cannot.
+        assert_eq!(
+            s.apply(&undo("u0", 1, "c")),
+            Outcome::Rejected(Rejection::NotYourAction)
+        );
+        assert_eq!(s.apply(&undo("u", 2, "c")), Outcome::Applied);
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Collected);
+        assert_eq!(status_of(&s, 10, 1).0, PieceStatus::Collected);
+        // The undo of the collecting then reopens them.
+        assert_eq!(s.apply(&undo("u2", 1, "m")), Outcome::Applied);
         assert!(s.pieces.is_empty());
     }
 }

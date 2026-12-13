@@ -236,6 +236,7 @@
       closed={view.closed}
       {sharing}
       share={() => positions?.share()}
+      areas={view.areas}
     />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">

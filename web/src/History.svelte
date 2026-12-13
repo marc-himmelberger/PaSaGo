@@ -11,7 +11,7 @@
   type Entry = {
     id: string;
     seq: number;
-    action: "mark_collected";
+    action: "mark_collected" | "mark_controlled";
     changes: Change[];
     undone: { by: string; reverted: number; skipped: number } | null;
   };
@@ -47,7 +47,10 @@
     return () => (active = false);
   });
 
-  const LABELS: Record<Entry["action"], string> = { mark_collected: "Als gesammelt markiert" };
+  const LABELS: Record<Entry["action"], string> = {
+    mark_collected: "Als gesammelt markiert",
+    mark_controlled: "Als kontrolliert markiert",
+  };
   const pieces = (n: number) => `${n} ${n === 1 ? "Stück" : "Stücke"}`;
 
   function title(e: Entry): string {

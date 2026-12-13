@@ -78,6 +78,23 @@ impl Api {
         .await
     }
 
+    async fn control(
+        &self,
+        token: &str,
+        session: &str,
+        id: &str,
+        pieces: Value,
+    ) -> (StatusCode, Value) {
+        let op = json!({"id": id, "type": "mark_controlled", "pieces": pieces});
+        self.call(
+            "POST",
+            &format!("/api/collections/{token}/operations"),
+            Some(session),
+            Some(op),
+        )
+        .await
+    }
+
     async fn progress(&self, token: &str, session: &str) -> Value {
         let (status, p) = self
             .call(
@@ -281,6 +298,43 @@ async fn marking_collects_open_pieces_for_everyone_and_progress_follows() {
     let nord = area(&after, s.areas.0);
     assert!((m(&nord["collected_m"]) - hauptstrasse).abs() < 1e-6);
     assert!(m(&area(&after, s.areas.1)["collected_m"]).abs() < 1e-9);
+}
+
+#[tokio::test]
+async fn control_turns_collected_pieces_into_controlled_and_leaves_open_ones() {
+    let s = setup().await;
+    s.api
+        .mark(&s.token, &s.anna, "m1", json!([{"way": 1001, "index": 0}]))
+        .await;
+    let both = json!([{"way": 1001, "index": 0}, {"way": 1001, "index": 1}]);
+    let (status, body) = s.api.control(&s.token, &s.ben, "c1", both.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        s.api.piece(&s.token, &s.anna, 1001, 0).await["status"],
+        "controlled"
+    );
+    assert_eq!(
+        s.api.piece(&s.token, &s.anna, 1001, 1).await["status"],
+        "open"
+    );
+    // Sending it again has the effect of once; collecting later does not downgrade.
+    let (_, again) = s.api.control(&s.token, &s.ben, "c1", both).await;
+    assert_eq!(again["duplicate"], true);
+    s.api
+        .mark(&s.token, &s.anna, "m2", json!([{"way": 1001, "index": 0}]))
+        .await;
+    assert_eq!(
+        s.api.piece(&s.token, &s.anna, 1001, 0).await["status"],
+        "controlled"
+    );
+    let p = s.api.progress(&s.token, &s.anna).await;
+    assert!(m(&p["overall"]["controlled_m"]) > 9.0);
+    // Unknown pieces are rejected as for collecting.
+    let (status, _) = s
+        .api
+        .control(&s.token, &s.ben, "c2", json!([{"way": 9, "index": 0}]))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
