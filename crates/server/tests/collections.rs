@@ -92,7 +92,10 @@ async fn api() -> Api {
 }
 
 async fn api_with_store() -> (Api, Arc<Mutex<Store>>) {
-    let store = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+    let mut store = Store::open_in_memory().unwrap();
+    // Noon on the collections' day, so they stay open whatever the wall clock says.
+    store.set_clock(Arc::new(domain::closing::FixedClock(1_809_770_400)));
+    let store = Arc::new(Mutex::new(store));
     let admin = admin::router(
         AdminConfig::new(PASSWORD).unwrap(),
         store.clone(),
