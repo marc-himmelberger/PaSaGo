@@ -3,7 +3,7 @@
 // the pure domain logic (domain::simulation) through its own WASM bridge, so the same
 // seed gives the same inaccuracy. This module only exists in demo builds (PRD FR-43):
 // positionSource.ts imports it behind the build-time flag __PASAGO_DEMO__.
-import type { PositionSource } from "../positionSource";
+import type { Fix, PositionSource } from "../positionSource";
 import init, { Simulator } from "./wasm/simulator_wasm.js";
 
 export type SimulatorOptions = {
@@ -15,6 +15,8 @@ export type SimulatorOptions = {
   speedMps: number;
   /** How often a fix is delivered, like a device's GPS fix rate. */
   tickMs: number;
+  /** Manual ticks: no timer, fixes are only produced by `tick()` (scripts, FR-42), so runs do not depend on the clock. */
+  manual: boolean;
 };
 
 export const DEFAULT_OPTIONS: SimulatorOptions = {
@@ -23,6 +25,7 @@ export const DEFAULT_OPTIONS: SimulatorOptions = {
   start: [8.0, 47.0],
   speedMps: 10,
   tickMs: 500,
+  manual: false,
 };
 
 /** Distance of the keyboard jump (key J), far more than any vehicle can drive in one tick. */
@@ -43,16 +46,31 @@ export function optionsFromSearch(search: string): SimulatorOptions {
     seed: num("simulator", DEFAULT_OPTIONS.seed),
     noiseM: num("noise", DEFAULT_OPTIONS.noiseM),
     speedMps: num("speed", DEFAULT_OPTIONS.speedMps),
+    manual: q.get("manual") === "1",
     ...(start.length === 2 && start.every(Number.isFinite) ? { start: [start[0], start[1]] as [number, number] } : {}),
   };
 }
 
-/** A position source steered by keys. `press`, `release` and `jump` are the same inputs for scripts. */
+/** A position source steered by keys. `press`, `release`, `jump` and `tick` are the same inputs for scripts. */
 export interface SimulatorSource extends PositionSource {
+  /** Every fix of the simulated vehicle is sent; none may be dropped by the send throttle (a single jump must arrive). */
+  readonly sendEveryFix: true;
+  /** Every fix delivered so far, in order. */
+  readonly fixes: readonly Fix[];
+  /** Delivers `n` fixes now, one tick each; the same step the timer takes. Only meaningful once started. */
+  tick(n?: number): void;
   press(key: string): void;
   release(key: string): void;
   /** Makes the next fix an implausible jump (an impossible speed). */
   jump(eastM?: number, northM?: number): void;
+}
+
+let active: SimulatorSource | undefined;
+const waiting: ((s: SimulatorSource) => void)[] = [];
+
+/** The running simulator, once it has started (its WASM loads asynchronously). */
+export function whenActive(): Promise<SimulatorSource> {
+  return active ? Promise.resolve(active) : new Promise((resolve) => waiting.push(resolve));
 }
 
 export function simulatorSource(options: SimulatorOptions): SimulatorSource {
@@ -61,6 +79,8 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
   let timer: ReturnType<typeof setInterval> | undefined;
   let hud: HTMLElement | undefined;
   let running = false;
+  const fixes: Fix[] = [];
+  let deliver: ((fix: Fix) => void) | undefined;
 
   const input = (a: string, b: string) => (held.has(a) ? 1 : 0) - (held.has(b) ? 1 : 0);
   const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
@@ -75,13 +95,29 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
   };
   const onKeyUp = (e: KeyboardEvent) => source.release(e.key);
 
+  const tickOnce = () => {
+    const sim = simulator;
+    if (!sim || !deliver) return;
+    sim.drive(input("d", "a"), input("w", "s"), options.tickMs / 1000);
+    const [lon, lat, accuracy] = sim.fix();
+    const fix: Fix = { lon, lat, ...(Number.isFinite(accuracy) ? { accuracy_m: accuracy } : {}) };
+    fixes.push(fix);
+    deliver(fix);
+  };
+
   const source: SimulatorSource = {
+    sendEveryFix: true,
+    fixes,
+    tick(n = 1) {
+      for (let i = 0; i < n; i++) tickOnce();
+    },
     press: (key) => void held.add(key.toLowerCase()),
     release: (key) => void held.delete(key.toLowerCase()),
     jump: (eastM = JUMP_M, northM = 0) => simulator?.jump(eastM, northM),
     start(onFix, onError) {
       if (running) return;
       running = true;
+      deliver = onFix;
       void init().then(
         () => {
           if (!running) return;
@@ -95,11 +131,9 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
             "position:fixed;bottom:0.5rem;left:0.5rem;background:#fff8c5;border:1px solid #b59f00;padding:0.3rem 0.6rem;font:0.8rem system-ui;z-index:10";
           hud.textContent = `Simulator (Seed ${options.seed}, Rauschen ${options.noiseM} m): W A S D steuern, J Sprung`;
           document.body.append(hud);
-          timer = setInterval(() => {
-            sim.drive(input("d", "a"), input("w", "s"), options.tickMs / 1000);
-            const [lon, lat, accuracy] = sim.fix();
-            onFix({ lon, lat, ...(Number.isFinite(accuracy) ? { accuracy_m: accuracy } : {}) });
-          }, options.tickMs);
+          if (!options.manual) timer = setInterval(tickOnce, options.tickMs);
+          active = source;
+          for (const resolve of waiting.splice(0)) resolve(source);
         },
         () => onError("unavailable"),
       );
@@ -113,6 +147,8 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
       hud?.remove();
       hud = undefined;
       held.clear();
+      deliver = undefined;
+      if (active === source) active = undefined;
       simulator?.free();
       simulator = undefined;
     },

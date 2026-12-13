@@ -4,9 +4,11 @@
 //! browser (see ADR 0001). Terms follow `GLOSSARY.md`.
 
 pub mod closing;
+pub mod interpretation;
 pub mod oplog;
 pub mod position;
 pub mod queue;
+pub mod ranking;
 pub mod simulation;
 pub mod tap;
 

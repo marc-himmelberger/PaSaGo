@@ -35,6 +35,8 @@
   const markers = new Map<string, { marker: maplibregl.Marker; element: HTMLElement }>();
   let positionSource: PositionSource | undefined;
   let lastFix: Fix | undefined;
+  // Fixes of a source with `sendEveryFix` are sent one after the other, so none is lost or reordered.
+  let sendQueue: Promise<void> = Promise.resolve();
   let sendTimer: ReturnType<typeof setInterval> | undefined;
 
   const sync = getSync(token, session);
@@ -74,7 +76,8 @@
       (fix) => {
         const first = !lastFix;
         lastFix = fix;
-        if (first) void send(fix);
+        if (positionSource?.sendEveryFix) sendQueue = sendQueue.then(() => send(fix));
+        else if (first) void send(fix);
       },
       (error) => {
         message = ERRORS[error];
@@ -82,7 +85,8 @@
       },
     );
     // The latest fix is resent regularly, also while the vehicle stands still.
-    sendTimer = setInterval(() => lastFix && void send(lastFix), SEND_MS);
+    // A simulated source delivers every fix itself and is sent in full, so nothing is resent.
+    if (!positionSource.sendEveryFix) sendTimer = setInterval(() => lastFix && void send(lastFix), SEND_MS);
   }
 
   function stop() {

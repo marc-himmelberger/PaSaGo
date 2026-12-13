@@ -11,6 +11,11 @@
   import Claims from "./Claims.svelte";
   import Marking from "./Marking.svelte";
   import SyncStatus from "./SyncStatus.svelte";
+  import OverflowMenu from "./OverflowMenu.svelte";
+  import Ranking from "./Ranking.svelte";
+
+  // Entries of the overflow menu (PRD FR-20); each id is handled in `menuContent` below.
+  const menuItems = [{ id: "ranking", label: "Rangliste" }];
 
   let { token }: { token: string } = $props();
 
@@ -218,7 +223,15 @@
       {/each}
     </ul>
   </aside>
+  <!-- Other features add their entry to `menuItems` and a branch to the snippet. -->
+  <OverflowMenu items={menuItems} content={menuContent} />
 {/if}
+
+{#snippet menuContent(id: string)}
+  {#if id === "ranking"}
+    <Ranking {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} areas={view?.areas ?? []} />
+  {/if}
+{/snippet}
 
 <style>
   main { max-width: 28rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }

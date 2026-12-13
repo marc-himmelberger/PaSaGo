@@ -7,6 +7,7 @@ import init, {
   queue_pop_front,
   queue_push_operation,
   queue_push_position,
+  rank_areas,
   tap_targets,
 } from "./wasm/client_wasm.js";
 
@@ -18,6 +19,8 @@ export async function loadDomain(): Promise<{
   deriveStateWithPending: (logJson: string, queueJson: string, author: number) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
+  /** The area ranking (see `domain::ranking`): areas' progress as JSON list, the state's `claims` as JSON. */
+  rankAreas: (areasJson: string, claimsJson: string) => string;
   /** Offline queue operations (see `domain::queue`): each takes the stored queue and returns the new one. */
   queue: {
     pushOperation: (queueJson: string, operationJson: string) => string;
@@ -33,6 +36,7 @@ export async function loadDomain(): Promise<{
     deriveState: derive_state,
     deriveStateWithPending: derive_state_with_pending,
     tapTargets: tap_targets,
+    rankAreas: rank_areas,
     queue: {
       pushOperation: queue_push_operation,
       pushPosition: queue_push_position,
