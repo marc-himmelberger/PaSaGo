@@ -3,6 +3,7 @@
 //! Pure Rust without I/O. It runs natively on the server and as WASM in the
 //! browser (see ADR 0001). Terms follow `GLOSSARY.md`.
 
+pub mod area_marking;
 pub mod closing;
 pub mod history;
 pub mod interpretation;

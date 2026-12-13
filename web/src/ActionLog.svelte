@@ -15,6 +15,7 @@
     leave_vehicle: "Fahrzeug verlassen",
     claim_area: "Gebiet beansprucht",
     mark_collected: "Als gesammelt markiert",
+    mark_area: "Gebiet als gesammelt markiert",
     undo: "Rückgängig gemacht",
   };
 

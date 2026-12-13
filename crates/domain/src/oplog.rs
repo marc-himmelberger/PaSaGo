@@ -26,6 +26,8 @@ pub const TEAM_NAME_MAX_CHARS: usize = 40;
 pub const OPERATION_ID_MAX_CHARS: usize = 64;
 /// Most pieces one marking operation may name (a long street section, a few streets in a row).
 pub const MAX_MARK_PIECES: usize = 500;
+/// Most pieces one Mark Area operation may name (all remaining pieces of an area).
+pub const MAX_MARK_AREA_PIECES: usize = 20_000;
 
 /// A piece of the collection's street data version: OSM way and index within the way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -54,7 +56,7 @@ impl PieceTarget {
 }
 
 /// The status of both halves of a piece. A piece without halves has the same status on both.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HalfStatuses {
     pub left: PieceStatus,
     pub right: PieceStatus,
@@ -135,6 +137,14 @@ pub enum OperationKind {
     /// Open pieces change: Collected wins over Open and a piece never goes back (FR-39).
     /// The server checks that the pieces belong to the collection.
     MarkCollected { pieces: Vec<PieceTarget> },
+    /// Marks a whole area (PRD FR-25): the client names the area and the remaining Open,
+    /// relevant pieces and halves of it (see `domain::area_marking`). Applies like
+    /// [`OperationKind::MarkCollected`] but is its own action in the History. The server checks
+    /// that the area and the pieces belong to the collection.
+    MarkArea {
+        area_id: i64,
+        pieces: Vec<PieceTarget>,
+    },
     /// Undoes one of the author's own earlier actions (PRD FR-33, FR-34, ADR 0003: undo is
     /// an operation in the log). Only pieces still in the state that action created are
     /// reverted; the others are skipped and counted (see [`UndoInfo`]).
@@ -317,11 +327,16 @@ impl State {
                 Ok(())
             }
             OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
-            OperationKind::MarkCollected { pieces } => {
-                self.mark_collected(&operation.id, pieces).inspect(|()| {
+            OperationKind::MarkCollected { pieces } => self
+                .mark_pieces(&operation.id, pieces, MAX_MARK_PIECES)
+                .inspect(|()| {
                     self.authors.insert(operation.id.clone(), operation.author);
-                })
-            }
+                }),
+            OperationKind::MarkArea { pieces, .. } => self
+                .mark_pieces(&operation.id, pieces, MAX_MARK_AREA_PIECES)
+                .inspect(|()| {
+                    self.authors.insert(operation.id.clone(), operation.author);
+                }),
             OperationKind::Undo { target } => self.undo(&operation.id, operation.author, target),
         };
         match result {
@@ -401,11 +416,16 @@ impl State {
         Ok(())
     }
 
-    fn mark_collected(&mut self, id: &str, targets: &[PieceTarget]) -> Result<(), Rejection> {
+    fn mark_pieces(
+        &mut self,
+        id: &str,
+        targets: &[PieceTarget],
+        max: usize,
+    ) -> Result<(), Rejection> {
         if targets.is_empty() {
             return Err(Rejection::NoPieces);
         }
-        if targets.len() > MAX_MARK_PIECES {
+        if targets.len() > max {
             return Err(Rejection::TooManyPieces);
         }
         let mut changes = Vec::new();
@@ -716,6 +736,44 @@ mod tests {
         s.apply(&create("a", 1, "A", VehicleIcon::Duck));
         s.apply(&claim("c", 1, 7));
         assert_eq!(s.apply(&claim("c", 1, 7)), Outcome::Duplicate);
+    }
+
+    fn mark_area(
+        id: &str,
+        author: i64,
+        area_id: i64,
+        pieces: &[(i64, i64, Option<Side>)],
+    ) -> Operation {
+        op(
+            id,
+            author,
+            OperationKind::MarkArea {
+                area_id,
+                pieces: pieces
+                    .iter()
+                    .map(|&(way, index, side)| PieceTarget { way, index, side })
+                    .collect(),
+            },
+        )
+    }
+
+    #[test]
+    fn marking_an_area_is_one_undoable_action_with_its_changes() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        let many: Vec<_> = (0..600).map(|i| (10, i, None)).collect();
+        assert_eq!(s.apply(&mark_area("a", 2, 4, &many)), Outcome::Applied);
+        assert_eq!(s.changes_of("a").len(), 599);
+        assert_eq!(status_of(&s, 10, 599).0, PieceStatus::Collected);
+        assert_eq!(
+            s.apply(&mark_area("e", 2, 4, &[])),
+            Outcome::Rejected(Rejection::NoPieces)
+        );
+        let undo = op("u", 2, OperationKind::Undo { target: "a".into() });
+        assert_eq!(s.apply(&undo), Outcome::Applied);
+        assert_eq!(status_of(&s, 10, 599).0, PieceStatus::Open);
+        // The tap-marked piece stays Collected.
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Collected);
     }
 
     fn mark(id: &str, author: i64, pieces: &[(i64, i64, Option<Side>)]) -> Operation {

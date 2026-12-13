@@ -14,6 +14,7 @@ import init, {
   range_targets,
   both_halves,
   merge_targets,
+  area_mark_plan,
 } from "./wasm/client_wasm.js";
 
 /** One run between Start and Stop (see `domain::run`). */
@@ -37,6 +38,8 @@ export async function loadDomain(): Promise<{
   bothHalves: (targetsJson: string) => string;
   /** The union of several target lists as JSON `[[target]]`: a multi-street selection. */
   mergeTargets: (listsJson: string) => string;
+  /** What Mark Area would do (see `domain::area_marking`): pieces as JSON list, the state's `pieces` as JSON, the area id. */
+  areaMarkPlan: (piecesJson: string, knownJson: string, areaId: number) => string;
   /** The area ranking (see `domain::ranking`): areas' progress as JSON list, the state's `claims` as JSON. */
   rankAreas: (areasJson: string, claimsJson: string) => string;
   /** Offline queue operations (see `domain::queue`): each takes the stored queue and returns the new one. */
@@ -58,6 +61,7 @@ export async function loadDomain(): Promise<{
     rangeTargets: range_targets,
     bothHalves: both_halves,
     mergeTargets: merge_targets,
+    areaMarkPlan: area_mark_plan,
     rankAreas: rank_areas,
     startRun: (json) => new GpsRun(json),
     queue: {

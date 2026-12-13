@@ -146,6 +146,25 @@ pub fn merge_targets(lists_json: &str) -> Result<String, JsError> {
     domain::range::merge_targets_json(lists_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// What marking a whole area would do (see `domain::area_marking`): `pieces_json` is the list of
+/// the collection's pieces with `geometry`, `known_json` the state's `pieces`; returns
+/// `{targets, open_m, total_m, open_percent}` as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn area_mark_plan(
+    pieces_json: &str,
+    known_json: &str,
+    area_id: f64,
+) -> Result<String, JsError> {
+    // Area ids are small integers, exactly representable in a JS number.
+    #[allow(clippy::cast_possible_truncation)]
+    let area_id = area_id as i64;
+    domain::area_marking::plan_json(pieces_json, known_json, area_id)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The area ranking (see `domain::ranking`): `areas_json` is `[{area_id, controlled_m,
 /// collected_m, open_m}]`, `claims_json` is the state's `claims`; returns the ranked areas.
 ///

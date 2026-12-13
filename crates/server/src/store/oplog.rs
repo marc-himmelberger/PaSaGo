@@ -66,7 +66,9 @@ impl Store {
         if let Some(seq) = seen {
             return Ok(AppendOutcome::Duplicate(u64::try_from(seq).unwrap_or(0)));
         }
-        if let OperationKind::ClaimArea { area_id } = &operation.kind {
+        if let OperationKind::ClaimArea { area_id } | OperationKind::MarkArea { area_id, .. } =
+            &operation.kind
+        {
             let known: bool = tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM collection_area WHERE collection_id = ?1 AND id = ?2)",
                 params![collection_id, area_id],
@@ -76,7 +78,8 @@ impl Store {
                 return Ok(AppendOutcome::Rejected(Rejection::UnknownArea));
             }
         }
-        if let OperationKind::MarkCollected { pieces } = &operation.kind
+        if let OperationKind::MarkCollected { pieces } | OperationKind::MarkArea { pieces, .. } =
+            &operation.kind
             && let Some(rejection) = check_pieces(&tx, collection_id, pieces)?
         {
             return Ok(AppendOutcome::Rejected(rejection));

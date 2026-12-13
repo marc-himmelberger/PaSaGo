@@ -88,6 +88,8 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await expect(anna.getByTestId("history-entry")).toHaveCount(1);
 
   // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
+  // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
+  await anna.waitForTimeout(500);
   await anna.getByTestId("tool-tap").check();
   await anna.getByTestId("multi-toggle").check();
   const before = await collected(anna);

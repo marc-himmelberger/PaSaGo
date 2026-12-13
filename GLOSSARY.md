@@ -70,6 +70,10 @@ _Avoid_: Stretch, interval, slice
 Several street sections or ranges the participant has picked in a row and confirms together. Confirming marks them as one action: one operation, one entry in the History, undone as a whole.
 _Avoid_: Batch, multi-select (in docs), basket
 
+**Mark Area** (Gebiet als gesammelt markieren):
+To Mark all remaining Open, relevant (not Excluded) pieces and halves of one Area in a single operation, after the participant confirmed how much of the Area is still open. It is one undoable History entry and leaves the same state as driving the Area with GPS.
+_Avoid_: Complete area, finish area, close area
+
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
 _Avoid_: Depot, base, drop-off
