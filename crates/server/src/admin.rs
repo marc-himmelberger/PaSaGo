@@ -7,6 +7,7 @@
 //! protected the same way.
 
 mod collections;
+mod layout_transfer;
 mod layouts;
 mod markings;
 
@@ -123,6 +124,11 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
             put(markings::set_street_marking),
         )
         .route("/layouts/{id}/progress", get(markings::progress))
+        .route("/layouts/{id}/export", get(layout_transfer::export))
+        .route(
+            "/municipalities/{id}/layouts/import",
+            post(layout_transfer::import),
+        )
         .route(
             "/collections",
             get(collections::list).post(collections::create),

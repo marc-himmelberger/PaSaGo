@@ -1,13 +1,14 @@
+import { DEMO_URL } from "../test-env";
 import { expect, test, type Browser } from "@playwright/test";
 import { ADMIN_PASSWORD } from "../test-env";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
-test.use({ baseURL: "http://127.0.0.1:4175" });
+test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
 
 async function participant(browser: Browser, joinPath: string, nickname: string) {
-  const context = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+  const context = await browser.newContext({ baseURL: DEMO_URL });
   const page = await context.newPage();
   await page.goto(joinPath);
   await page.getByTestId("nickname").fill(nickname);
@@ -53,7 +54,7 @@ test("participants join two parallel collections by link and only see their own"
   ).json();
 
   // The join page tells about location sharing before a nickname is chosen.
-  const anna = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+  const anna = await browser.newContext({ baseURL: DEMO_URL });
   const annaPage = await anna.newPage();
   await annaPage.goto(`/${firstPath}`);
   await expect(annaPage.getByTestId("location-notice")).toContainText("Positionen der Fahrzeuge");
@@ -98,4 +99,33 @@ test("participants join two parallel collections by link and only see their own"
   await ben.goto("/#join/00000000000000000000000000000000");
   await ben.reload();
   await expect(ben.getByTestId("unknown")).toBeVisible();
+});
+
+test("the map of the collection area survives losing the connection after joining (FR-37)", async ({
+  request,
+  browser,
+}) => {
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer Vorladen" } })
+  ).json();
+  const collection = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-05-09" } })
+  ).json();
+
+  const context = await browser.newContext({ baseURL: DEMO_URL });
+  const page = await context.newPage();
+  await page.goto(collection.join_path);
+  await page.getByTestId("nickname").fill("Dora");
+  await page.getByRole("button", { name: "Beitreten" }).click();
+  const map = page.getByTestId("map");
+  await expect(map).toHaveAttribute("data-ready", "true");
+  await expect(map).toHaveAttribute("data-basemap", "preloaded");
+
+  // The connection is lost; the map still loads tiles it has not shown before.
+  await context.setOffline(true);
+  await map.dblclick({ position: { x: 300, y: 300 } });
+  await map.dblclick({ position: { x: 300, y: 300 } });
+  await expect(map).toHaveAttribute("data-idle", /.+/);
+  await expect(map).toHaveAttribute("data-map-errors", "0");
+  await expect(map).toHaveAttribute("data-roads", /^[1-9]/);
 });
