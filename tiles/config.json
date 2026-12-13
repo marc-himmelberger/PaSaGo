@@ -1,0 +1,17 @@
+{
+  "layers": {
+    "transportation": { "minzoom": 8, "maxzoom": 14 },
+    "park": { "minzoom": 10, "maxzoom": 14 }
+  },
+  "settings": {
+    "minzoom": 8,
+    "maxzoom": 14,
+    "basezoom": 14,
+    "include_ids": false,
+    "compress": "gzip",
+    "name": "PaSaGo base map",
+    "version": "1",
+    "description": "Streets and parks from OpenStreetMap data",
+    "attribution": "© OpenStreetMap contributors"
+  }
+}

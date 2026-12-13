@@ -108,9 +108,54 @@ pub fn divide_street(street: &[Coord]) -> Vec<Vec<Coord>> {
     pieces
 }
 
+/// The status of a piece (glossary: Status).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PieceStatus {
+    Open,
+    Collected,
+    Controlled,
+    Excluded,
+}
+
+impl PieceStatus {
+    /// All statuses, in the order Open, Collected, Controlled, Excluded.
+    pub const ALL: [Self; 4] = [
+        Self::Open,
+        Self::Collected,
+        Self::Controlled,
+        Self::Excluded,
+    ];
+
+    /// Stable lowercase name used in storage and in the map data.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Collected => "collected",
+            Self::Controlled => "controlled",
+            Self::Excluded => "excluded",
+        }
+    }
+
+    /// Inverse of [`PieceStatus::as_str`].
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.as_str() == name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_names_round_trip_and_unknown_names_are_rejected() {
+        for status in PieceStatus::ALL {
+            assert_eq!(PieceStatus::parse(status.as_str()), Some(status));
+        }
+        assert_eq!(PieceStatus::parse("open"), Some(PieceStatus::Open));
+        assert_eq!(PieceStatus::parse("done"), None);
+    }
 
     fn north(meters: f64) -> Coord {
         // One degree of latitude is about 111 195 m on the mean earth sphere.
