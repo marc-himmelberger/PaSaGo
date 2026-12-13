@@ -85,13 +85,16 @@ pub struct GpsRun {
 
 #[wasm_bindgen]
 impl GpsRun {
-    /// Starts a run in collect mode on the collection's pieces (JSON list as for `tap_targets`).
+    /// Starts a run in `mode` (`"collect"` or `"control"`) on the collection's pieces (JSON
+    /// list as for `tap_targets`).
     ///
     /// # Errors
-    /// If the pieces are not valid JSON of the expected shape.
+    /// If the mode is unknown or the pieces are not valid JSON of the expected shape.
     #[wasm_bindgen(constructor)]
-    pub fn new(pieces_json: &str) -> Result<GpsRun, JsError> {
-        let inner = domain::run::run_from_json(domain::run::RunMode::Collect, pieces_json)
+    pub fn new(mode: &str, pieces_json: &str) -> Result<GpsRun, JsError> {
+        let mode =
+            domain::run::RunMode::parse(mode).ok_or_else(|| JsError::new("unknown run mode"))?;
+        let inner = domain::run::run_from_json(mode, pieces_json)
             .map_err(|e| JsError::new(&e.to_string()))?;
         Ok(GpsRun { inner })
     }

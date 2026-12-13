@@ -8,13 +8,15 @@
 //! once (`docs/collections.md`, "Live GPS marking"). A [`Run`] reports every piece
 //! at most once, so a run produces few, small operations.
 //!
-//! Only [`RunMode::Collect`] exists so far; control mode (FR-22, #22) adds a variant
-//! and its rule in [`Run::push`].
+//! A run is in [`RunMode::Collect`] or [`RunMode::Control`] (FR-22). Both report the
+//! pieces driven; the mode only decides the operation they go into
+//! ([`RunMode::operation`]), and the operation decides which pieces change: Collect moves
+//! Open to Collected, Control moves Collected to Controlled and leaves Open alone.
 
 use std::collections::HashSet;
 
 use crate::interpretation::{PieceNetwork, TrackInterpreter};
-use crate::oplog::PieceTarget;
+use crate::oplog::{OperationKind, PieceTarget};
 use crate::position::Fix;
 use crate::{Coord, PieceAssignment, Side};
 
@@ -24,6 +26,29 @@ pub enum RunMode {
     /// Driven Open pieces become Collected.
     #[default]
     Collect,
+    /// Driven Collected pieces become Controlled; Open pieces stay Open.
+    Control,
+}
+
+impl RunMode {
+    /// The mode named as in the JSON of the page (`"collect"`, `"control"`).
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "collect" => Some(Self::Collect),
+            "control" => Some(Self::Control),
+            _ => None,
+        }
+    }
+
+    /// The operation that marks `pieces` driven in this mode.
+    #[must_use]
+    pub fn operation(self, pieces: Vec<PieceTarget>) -> OperationKind {
+        match self {
+            Self::Collect => OperationKind::MarkCollected { pieces },
+            Self::Control => OperationKind::MarkControlled { pieces },
+        }
+    }
 }
 
 /// A piece of the collection as a run needs it.
@@ -92,7 +117,6 @@ impl Run {
     /// operation is applied: only Open pieces change.
     pub fn push(&mut self, time_s: f64, fix: &Fix, claim: Option<i64>) -> Vec<PieceTarget> {
         self.interpreter.push(&self.network, time_s, fix);
-        let RunMode::Collect = self.mode;
         let mut targets = Vec::new();
         for piece in self.interpreter.driven_pieces(&self.network) {
             if self.reported.insert(piece) {
@@ -183,6 +207,30 @@ mod tests {
 
     fn whole() -> PieceAssignment {
         PieceAssignment::Whole(1)
+    }
+
+    #[test]
+    fn a_control_run_reports_driven_pieces_and_marks_with_its_own_operation() {
+        let mut run = Run::new(RunMode::Control, pieces(whole()));
+        assert_eq!(run.mode(), RunMode::Control);
+        let mut seen = 0;
+        for i in 0..=10 {
+            seen += run
+                .push(f64::from(i), &fix_at(f64::from(i) * 10.0, 0.0), None)
+                .len();
+        }
+        assert_eq!(seen, 10);
+        assert_eq!(RunMode::parse("control"), Some(RunMode::Control));
+        assert_eq!(RunMode::parse("collect"), Some(RunMode::Collect));
+        assert_eq!(RunMode::parse("x"), None);
+        assert!(matches!(
+            RunMode::Control.operation(vec![]),
+            OperationKind::MarkControlled { .. }
+        ));
+        assert!(matches!(
+            RunMode::Collect.operation(vec![]),
+            OperationKind::MarkCollected { .. }
+        ));
     }
 
     #[test]

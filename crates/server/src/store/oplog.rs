@@ -78,8 +78,9 @@ impl Store {
                 return Ok(AppendOutcome::Rejected(Rejection::UnknownArea));
             }
         }
-        if let OperationKind::MarkCollected { pieces } | OperationKind::MarkArea { pieces, .. } =
-            &operation.kind
+        if let OperationKind::MarkCollected { pieces }
+        | OperationKind::MarkArea { pieces, .. }
+        | OperationKind::MarkControlled { pieces } = &operation.kind
             && let Some(rejection) = check_pieces(&tx, collection_id, pieces)?
         {
             return Ok(AppendOutcome::Rejected(rejection));

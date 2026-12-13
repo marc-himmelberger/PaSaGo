@@ -30,8 +30,8 @@ export async function loadDomain(): Promise<{
   history: (logJson: string, participant: number) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
-  /** Starts a run in collect mode on the collection's pieces (JSON, as for `tapTargets`). */
-  startRun: (piecesJson: string) => GpsRun;
+  /** Starts a run in `"collect"` or `"control"` mode on the collection's pieces (JSON, as for `tapTargets`). */
+  startRun: (mode: string, piecesJson: string) => GpsRun;
   /** The pieces a drag along a street marks (see `domain::range`): `{way, from, to, side?, both_halves?}`. */
   rangeTargets: (piecesJson: string, rangeJson: string) => string;
   /** Half targets as whole pieces (both halves of a border piece). */
@@ -63,7 +63,7 @@ export async function loadDomain(): Promise<{
     mergeTargets: merge_targets,
     areaMarkPlan: area_mark_plan,
     rankAreas: rank_areas,
-    startRun: (json) => new GpsRun(json),
+    startRun: (mode, json) => new GpsRun(mode, json),
     queue: {
       pushOperation: queue_push_operation,
       pushPosition: queue_push_position,
