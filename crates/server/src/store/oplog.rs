@@ -2,10 +2,10 @@
 //! here, per collection, in the order operations are appended: that is the
 //! fixed order the server distributes.
 
-use domain::Side;
 use domain::oplog::{
     LogEntry, Operation, OperationKind, Outcome, PieceTarget, Rejection, State, StatusChange,
 };
+use domain::{PieceAssignment, Side};
 use rusqlite::{OptionalExtension, params};
 
 use super::{Store, StoreError};
@@ -78,10 +78,15 @@ impl Store {
                 return Ok(AppendOutcome::Rejected(Rejection::UnknownArea));
             }
         }
-        if let OperationKind::MarkCollected { pieces }
-        | OperationKind::MarkArea { pieces, .. }
-        | OperationKind::MarkControlled { pieces } = &operation.kind
-            && let Some(rejection) = check_pieces(&tx, collection_id, pieces)?
+        let (pieces, area) = match &operation.kind {
+            OperationKind::MarkCollected { pieces } | OperationKind::MarkControlled { pieces } => {
+                (Some(pieces), None)
+            }
+            OperationKind::MarkArea { area_id, pieces } => (Some(pieces), Some(*area_id)),
+            _ => (None, None),
+        };
+        if let Some(pieces) = pieces
+            && let Some(rejection) = check_pieces(&tx, collection_id, pieces, area)?
         {
             return Ok(AppendOutcome::Rejected(rejection));
         }
@@ -127,28 +132,52 @@ impl Store {
     }
 }
 
-/// Every piece must belong to the collection; a half only on a piece that has halves.
+/// Every piece must belong to the collection; a half only on a piece that has halves. With
+/// `area` (Mark Area) every piece or half must also belong to that area in the collection's
+/// snapshot assignment.
 fn check_pieces(
     tx: &rusqlite::Transaction<'_>,
     collection_id: i64,
     pieces: &[PieceTarget],
+    area: Option<i64>,
 ) -> Result<Option<Rejection>, StoreError> {
     let mut q = tx.prepare_cached(
-        "SELECT EXISTS (SELECT 1 FROM collection_piece_half h
+        "SELECT cp.area_id,
+                (SELECT h.area_id FROM collection_piece_half h
+                 WHERE h.collection_id = cp.collection_id AND h.piece_id = cp.piece_id AND h.side = 'left'),
+                (SELECT h.area_id FROM collection_piece_half h
+                 WHERE h.collection_id = cp.collection_id AND h.piece_id = cp.piece_id AND h.side = 'right'),
+                EXISTS (SELECT 1 FROM collection_piece_half h
                         WHERE h.collection_id = cp.collection_id AND h.piece_id = cp.piece_id)
          FROM collection_piece cp JOIN piece p ON p.id = cp.piece_id
          WHERE cp.collection_id = ?1 AND p.osm_way_id = ?2 AND p.idx = ?3",
     )?;
     for target in pieces {
-        let has_halves: Option<bool> = q
+        let found = q
             .query_row(params![collection_id, target.way, target.index], |r| {
-                r.get(0)
+                Ok((
+                    r.get::<_, Option<i64>>(0)?,
+                    r.get::<_, Option<i64>>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, bool>(3)?,
+                ))
             })
             .optional()?;
-        match has_halves {
-            None => return Ok(Some(Rejection::UnknownPiece)),
-            Some(false) if target.side.is_some() => return Ok(Some(Rejection::InvalidHalf)),
-            Some(_) => {}
+        let Some((whole, left, right, has_halves)) = found else {
+            return Ok(Some(Rejection::UnknownPiece));
+        };
+        if !has_halves && target.side.is_some() {
+            return Ok(Some(Rejection::InvalidHalf));
+        }
+        if let Some(area_id) = area {
+            let assignment = if left.is_some() || right.is_some() {
+                PieceAssignment::Halves { left, right }
+            } else {
+                whole.map_or(PieceAssignment::Unassigned, PieceAssignment::Whole)
+            };
+            if !assignment.contains_only(area_id, target.side) {
+                return Ok(Some(Rejection::PieceNotInArea));
+            }
         }
     }
     Ok(None)

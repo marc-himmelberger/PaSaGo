@@ -76,6 +76,18 @@ pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError>
     domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The areas each vehicle collected in (see `domain::own_areas`), for the own-area notice:
+/// `log_json` is the operation log, `pieces_json` the collection's pieces as for `tap_targets`;
+/// returns `{vehicle id: [area id]}` as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn collected_areas(log_json: &str, pieces_json: &str) -> Result<String, JsError> {
+    domain::own_areas::collected_areas_json(log_json, pieces_json)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// One run of a vehicle between Start and Stop (see `domain::run`): feed it the positions,
 /// it returns the pieces to mark. Holds the interpretation state of this run only.
 #[wasm_bindgen]

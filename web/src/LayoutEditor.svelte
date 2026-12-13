@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
-  import { NO_AREA_COLOR, areaColor, baseMapStyle } from "./map";
+  import { NO_AREA_COLOR, areaColor, baseMapStyle, loadTilesUrl } from "./map";
 
   type Api = (method: string, path: string, body?: unknown) => Promise<Response>;
   type Area = { id: number; name: string; polygon: [number, number][]; piece_count: number };
@@ -209,9 +209,22 @@
   onMount(() => {
     const protocol = new Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
+    let gone = false;
+    void loadTilesUrl().then((tilesUrl) => {
+      if (!gone) drawMap(tilesUrl);
+    });
+    load();
+    return () => {
+      gone = true;
+      map?.remove();
+      maplibregl.removeProtocol("pmtiles");
+    };
+  });
+
+  function drawMap(tilesUrl: string) {
     map = new maplibregl.Map({
       container: mapElement,
-      style: baseMapStyle(`${location.origin}/tiles/musterhausen.pmtiles`),
+      style: baseMapStyle(tilesUrl),
       center: [8.0, 47.0],
       zoom: 12,
       maxZoom: 22,
@@ -264,12 +277,7 @@
       mapReady = true;
     });
     map.on("click", onMapClick);
-    load();
-    return () => {
-      map?.remove();
-      maplibregl.removeProtocol("pmtiles");
-    };
-  });
+  }
 </script>
 
 <section class="editor" data-testid="layout-editor">

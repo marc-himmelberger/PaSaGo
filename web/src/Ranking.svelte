@@ -4,9 +4,15 @@
   // progress numbers come from the server, claims and vehicles from the operation log.
   import { onMount } from "svelte";
   import { loadDomain } from "./domain";
-  import { OperationLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
+  import type { Area } from "./types";
+  import { getLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
 
-  let { token, session, areas }: { token: string; session: () => string; areas: { id: number; name: string }[] } = $props();
+  let {
+    token,
+    session,
+    me,
+    areas,
+  }: { token: string; session: () => string; me: number; areas: Area[] } = $props();
 
   type Row = { rank: number; area_id: number; completion: number; vehicle_ids: string[] };
   type ProgressArea = { area_id: number; controlled_m: number; collected_m: number; open_m: number };
@@ -14,7 +20,6 @@
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let progress = $state<ProgressArea[]>([]);
   let rows = $state<Row[]>([]);
-  let log: OperationLog | undefined;
 
   const emoji = (icon: string) => VEHICLE_ICONS.find((i) => i.id === icon)?.emoji ?? "";
   const nameOf = (id: number) => areas.find((a) => a.id === id)?.name ?? "";
@@ -33,13 +38,12 @@
   });
 
   onMount(() => {
-    log = new OperationLog(token, session, (s) => (current = s));
-    log.start();
+    const unsubscribe = getLog(token, session, me).subscribe((s) => (current = s));
     void loadProgress();
     const timer = setInterval(loadProgress, 3000);
     return () => {
       clearInterval(timer);
-      log?.stop();
+      unsubscribe();
     };
   });
 </script>

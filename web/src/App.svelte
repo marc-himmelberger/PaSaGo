@@ -3,7 +3,7 @@
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
   import { loadDomain } from "./domain";
-  import { STATUSES, baseMapStyle, pieceLayers } from "./map";
+  import { STATUSES, baseMapStyle, loadTilesUrl, pieceLayers } from "./map";
 
   // Demo street for the smoke test; fictional.
   const STREET_LENGTH_M = 100;
@@ -33,10 +33,25 @@
   onMount(() => {
     const protocol = new Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
+    let map: maplibregl.Map | undefined;
+    let gone = false;
+    void loadTilesUrl().then((tilesUrl) => {
+      if (!gone) map = drawMap(tilesUrl);
+    });
 
+    loadDomain().then((domain) => (pieces = domain.pieceLengths(STREET_LENGTH_M)));
+
+    return () => {
+      gone = true;
+      map?.remove();
+      maplibregl.removeProtocol("pmtiles");
+    };
+  });
+
+  function drawMap(tilesUrl: string): maplibregl.Map {
     const map = new maplibregl.Map({
       container: mapElement,
-      style: baseMapStyle(`${location.origin}/tiles/musterhausen.pmtiles`),
+      style: baseMapStyle(tilesUrl),
       center: [8.0, 47.0],
       zoom: 12,
       maxZoom: 22,
@@ -61,13 +76,8 @@
         map.querySourceFeatures("basemap", { sourceLayer: "transportation" }).length > 0;
     });
 
-    loadDomain().then((domain) => (pieces = domain.pieceLengths(STREET_LENGTH_M)));
-
-    return () => {
-      map.remove();
-      maplibregl.removeProtocol("pmtiles");
-    };
-  });
+    return map;
+  }
 </script>
 
 <div

@@ -172,3 +172,23 @@ async fn health_check_answers_ok_and_the_built_page_is_served_at_the_root() {
         .unwrap();
     assert_eq!(&body[..], b"<h1>fictional page</h1>");
 }
+
+#[tokio::test]
+async fn the_config_names_the_base_map_archive_of_the_tiles_directory() {
+    let dir = std::env::temp_dir().join(format!("pasago-config-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let router = router(Store::open_in_memory().unwrap(), &dir);
+    // No archive: the page learns that there is none.
+    assert_eq!(
+        get_json(&router, "/api/config").await["tiles_url"],
+        serde_json::Value::Null
+    );
+    std::fs::write(dir.join("notes.txt"), "x").unwrap();
+    std::fs::write(dir.join("zeta.pmtiles"), "x").unwrap();
+    std::fs::write(dir.join("alpha.pmtiles"), "x").unwrap();
+    assert_eq!(
+        get_json(&router, "/api/config").await["tiles_url"],
+        "/tiles/alpha.pmtiles"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

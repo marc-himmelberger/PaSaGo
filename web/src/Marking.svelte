@@ -9,7 +9,8 @@
   import { HIT_LAYER, nearestPiece } from "./map";
   import History from "./History.svelte";
   import MarkArea from "./MarkArea.svelte";
-  import { OperationLog, type CollectionState, type PieceTarget } from "./oplog";
+  import type { Area } from "./types";
+  import { getLog, type CollectionState, type PieceTarget } from "./oplog";
 
   let {
     token,
@@ -23,7 +24,7 @@
     session: () => string;
     map: maplibregl.Map | undefined;
     closed: boolean;
-    areas: { id: number; name: string }[];
+    areas: Area[];
     /** The participant's id: marks waiting in the offline queue show at once. */
     me: number;
   } = $props();
@@ -52,7 +53,7 @@
   let logState = $state<CollectionState | undefined>();
   let streetNames = $state<Record<number, string>>({});
   let features: Feature[] = [];
-  let log = $state<OperationLog | undefined>();
+  const log = $derived(getLog(token, session, me));
   let lastSeqShown = -1;
   let loadingProgress = false;
   let reload = false;
@@ -136,7 +137,7 @@
 
   async function send(targets: PieceTarget[], what: string) {
     failed = false;
-    const result = await log!.send({ type: "mark_collected", pieces: targets });
+    const result = await log.send({ type: "mark_collected", pieces: targets });
     if (result.ok) {
       message = `${what} markiert`;
       if (result.queued) message += " (gespeichert, wird bei Verbindung gesendet)";
@@ -232,10 +233,9 @@
   }
 
   onMount(() => {
-    log = new OperationLog(token, session, onState, me);
-    log.start();
+    const unsubscribe = log.subscribe(onState);
     void loadProgress();
-    return () => log?.stop();
+    return unsubscribe;
   });
 
   // Once the map is there: load the pieces, draw them and listen for taps.

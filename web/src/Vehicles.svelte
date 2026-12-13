@@ -3,7 +3,7 @@
   // join one, and see who is in which vehicle and who is at the collection point.
   // The state comes from the operation log (ADR 0003), live for all participants.
   import { onMount } from "svelte";
-  import { OperationLog, VEHICLE_ICONS, type CollectionState, type VehicleIconId } from "./oplog";
+  import { getLog, VEHICLE_ICONS, type CollectionState, type OperationKind, type VehicleIconId } from "./oplog";
 
   type Participant = { id: number; nickname: string };
   let {
@@ -26,7 +26,7 @@
   let icon = $state<VehicleIconId | "">("");
   let error = $state("");
   let creating = $state(false);
-  let log: OperationLog | undefined;
+  const log = $derived(getLog(token, session, me));
 
   const MAX_VEHICLES = 8;
   const taken = $derived(new Set(current.vehicles.map((v) => v.icon)));
@@ -37,12 +37,10 @@
   const iconOf = (id: VehicleIconId) => VEHICLE_ICONS.find((i) => i.id === id)!;
 
   onMount(() => {
-    log = new OperationLog(token, session, (s) => {
+    return log.subscribe((s) => {
       current = s;
       if (s.vehicles.some((v) => v.members.some((m) => !participants.some((p) => p.id === m)))) refresh();
-    }, me);
-    log.start();
-    return () => log?.stop();
+    });
   });
 
   const REJECTED: Record<string, string> = {
@@ -52,9 +50,9 @@
     unknown_vehicle: "Dieses Fahrzeug gibt es nicht mehr.",
   };
 
-  async function run(kind: Parameters<OperationLog["send"]>[0]) {
+  async function run(kind: OperationKind) {
     error = "";
-    const result = await log!.send(kind);
+    const result = await log.send(kind);
     if (!result.ok) error = REJECTED[result.rejected ?? ""] ?? "Das hat nicht geklappt. Bitte nochmals versuchen.";
     return result.ok;
   }

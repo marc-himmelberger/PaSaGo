@@ -8,6 +8,26 @@ export const STATUSES = [
   { id: "excluded", label: "ausgeschlossen", color: "#d1521b" },
 ] as const;
 
+let tilesUrl: Promise<string> | undefined;
+
+/**
+ * The address of the base map archive, as the server names it (`GET /api/config`): the file
+ * name is not hard-coded in the page. Asked once per page load.
+ */
+export function loadTilesUrl(): Promise<string> {
+  tilesUrl ??= fetch("/api/config")
+    .then(async (res) => {
+      const url: string | null = res.ok ? (await res.json()).tiles_url : null;
+      if (!url) throw new Error("no base map archive configured");
+      return `${location.origin}${url}`;
+    })
+    .catch((e) => {
+      tilesUrl = undefined;
+      throw e;
+    });
+  return tilesUrl;
+}
+
 /**
  * The base map: our own PMTiles file (ADR 0004). The attribution required by
  * the OpenStreetMap license (NFR-8) is part of the source and shown by MapLibre.

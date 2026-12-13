@@ -16,7 +16,7 @@ Pipeline for a real municipality (not run on real data in this repository):
 
 1. Download an OSM extract (`.osm.pbf`) covering the municipality and its surroundings from a mirror such as Geofabrik; do not use Overpass for this.
 2. `docker run --rm -v "$PWD:/data" ghcr.io/systemed/tilemaker:master --input /data/extract.osm.pbf --output /data/<name>.pmtiles --config /data/tiles/config.json --process /data/tiles/process.lua` (Planetiler works as well; the profile would then have to be translated).
-3. Put the file into `PASAGO_TILES_DIR`. The page requests `/tiles/musterhausen.pmtiles` for now; selecting the file per municipality comes with the municipality selection.
+3. Put the file into `PASAGO_TILES_DIR`. The web page does not hard-code a file name: it asks `GET /api/config`, which answers `{"tiles_url": "/tiles/<name>.pmtiles"}` with the first `*.pmtiles` file (by name) in `PASAGO_TILES_DIR` (`server::web::tiles_archive`; `null` if there is none, then the map does not load). With several files the first by name wins; selecting the file per municipality comes with the municipality selection. Web: `loadTilesUrl()` in `web/src/map.ts`, used by the join page, the admin map and the layout editor.
 
 Layers (`tiles/process.lua`): `transportation` (all `highway` ways, attributes `class`, `name`) and `park`. Zoom 8 to 14; MapLibre overzooms beyond.
 
