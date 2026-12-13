@@ -119,6 +119,36 @@ impl GpsRun {
     }
 }
 
+/// The pieces a drag along one street marks (see `domain::range`): `pieces_json` as for
+/// `tap_targets`, `range_json` is `{"way", "from": [lon, lat], "to": [lon, lat], "side"?,
+/// "both_halves"?}`; returns the targets as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn range_targets(pieces_json: &str, range_json: &str) -> Result<String, JsError> {
+    domain::range::range_targets_json(pieces_json, range_json)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Turns half targets into whole pieces (both halves of a border piece; see `domain::range`).
+///
+/// # Errors
+/// If the targets are not valid JSON.
+#[wasm_bindgen]
+pub fn both_halves(targets_json: &str) -> Result<String, JsError> {
+    domain::range::both_halves_json(targets_json).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// The union of several target lists (a multi-street selection; see `domain::range`).
+///
+/// # Errors
+/// If the lists are not valid JSON.
+#[wasm_bindgen]
+pub fn merge_targets(lists_json: &str) -> Result<String, JsError> {
+    domain::range::merge_targets_json(lists_json).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The area ranking (see `domain::ranking`): `areas_json` is `[{area_id, controlled_m,
 /// collected_m, open_m}]`, `claims_json` is the state's `claims`; returns the ranked areas.
 ///

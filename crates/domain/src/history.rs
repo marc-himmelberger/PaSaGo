@@ -156,6 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn a_multi_street_selection_is_one_entry_undone_as_a_whole() {
+        let selection = OperationKind::MarkCollected {
+            pieces: [(10, 0), (10, 1), (20, 0)]
+                .map(|(way, index)| PieceTarget {
+                    way,
+                    index,
+                    side: None,
+                })
+                .to_vec(),
+        };
+        let mut log = vec![entry(1, "s", 1, selection)];
+        let state = State::from_log(&log);
+        let h = history(&log, &state, 1);
+        assert_eq!((h.len(), h[0].changes.len()), (1, 3));
+        log.push(entry(2, "u", 1, OperationKind::Undo { target: "s".into() }));
+        let state = State::from_log(&log);
+        let undone = history(&log, &state, 1)[0].undone.clone().unwrap();
+        assert_eq!((undone.reverted, undone.skipped), (3, 0));
+    }
+
+    #[test]
     fn the_browser_bridge_returns_json() {
         let json = serde_json::to_string(&log()).unwrap();
         let out: serde_json::Value =
