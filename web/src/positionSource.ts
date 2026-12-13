@@ -6,7 +6,13 @@
 import { geolocationSource } from "./geolocationSource";
 
 /** One reported location of the device (WGS 84), as `domain::position::Fix`. */
-export type Fix = { lon: number; lat: number; accuracy_m?: number };
+export type Fix = {
+  lon: number;
+  lat: number;
+  accuracy_m?: number;
+  /** When the device measured it, in seconds (any epoch). The run interpretation needs the time between fixes; a simulator uses its own clock. */
+  at_s?: number;
+};
 
 /** Why a source cannot deliver positions. */
 export type PositionSourceError = "denied" | "unavailable" | "unsupported";

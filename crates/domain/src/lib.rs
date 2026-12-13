@@ -7,6 +7,7 @@ pub mod closing;
 pub mod interpretation;
 pub mod oplog;
 pub mod position;
+pub mod run;
 pub mod simulation;
 pub mod tap;
 

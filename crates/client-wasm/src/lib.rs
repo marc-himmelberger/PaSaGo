@@ -29,6 +29,46 @@ pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError>
     domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// One run of a vehicle between Start and Stop (see `domain::run`): feed it the positions,
+/// it returns the pieces to mark. Holds the interpretation state of this run only.
+#[wasm_bindgen]
+pub struct GpsRun {
+    inner: domain::run::Run,
+}
+
+#[wasm_bindgen]
+impl GpsRun {
+    /// Starts a run in collect mode on the collection's pieces (JSON list as for `tap_targets`).
+    ///
+    /// # Errors
+    /// If the pieces are not valid JSON of the expected shape.
+    #[wasm_bindgen(constructor)]
+    pub fn new(pieces_json: &str) -> Result<GpsRun, JsError> {
+        let inner = domain::run::run_from_json(domain::run::RunMode::Collect, pieces_json)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(GpsRun { inner })
+    }
+
+    /// Takes the next position (`{"lon","lat","accuracy_m"?}` at `time_s` seconds) and returns
+    /// the targets to mark as JSON (`[{way, index, side?}]`, possibly empty). `claim_area` is
+    /// the area the vehicle claims, or `undefined`.
+    ///
+    /// # Errors
+    /// If the fix is not valid JSON of the expected shape.
+    pub fn push(
+        &mut self,
+        time_s: f64,
+        fix_json: &str,
+        claim_area: Option<f64>,
+    ) -> Result<String, JsError> {
+        // Area ids are small integers, exactly representable as f64.
+        #[allow(clippy::cast_possible_truncation)]
+        let claim = claim_area.map(|a| a as i64);
+        domain::run::push_json(&mut self.inner, time_s, fix_json, claim)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
