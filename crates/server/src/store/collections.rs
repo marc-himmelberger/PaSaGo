@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS collection (
     day TEXT NOT NULL,
     token TEXT NOT NULL UNIQUE,
     point_lon REAL NOT NULL,
-    point_lat REAL NOT NULL
+    point_lat REAL NOT NULL,
+    closes_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS collection_area (
     id INTEGER PRIMARY KEY,
@@ -71,6 +72,8 @@ pub struct Collection {
     /// The secret of the join link.
     pub token: String,
     pub collection_point: Coord,
+    /// Closing time the Platform Admin chose (Unix seconds); `None`: end of the day (FR-9).
+    pub admin_closes_at: Option<i64>,
 }
 
 /// An area of a collection's snapshot.
@@ -115,7 +118,7 @@ pub enum JoinOutcome {
 }
 
 const COLLECTION_COLUMNS: &str = "c.id, c.municipality_id, m.name, c.version_id, c.layout_name,
-    c.day, c.token, c.point_lon, c.point_lat";
+    c.day, c.token, c.point_lon, c.point_lat, c.closes_at";
 
 fn collection_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Collection> {
     Ok(Collection {
@@ -130,7 +133,19 @@ fn collection_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Collection> {
             lon: r.get(7)?,
             lat: r.get(8)?,
         },
+        admin_closes_at: r.get(9)?,
     })
+}
+
+/// Adds columns that databases created by earlier versions lack.
+pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let has_closes_at = conn
+        .prepare("SELECT 1 FROM pragma_table_info('collection') WHERE name = 'closes_at'")?
+        .exists([])?;
+    if !has_closes_at {
+        conn.execute_batch("ALTER TABLE collection ADD COLUMN closes_at INTEGER")?;
+    }
+    Ok(())
 }
 
 /// The middle of the bounding box of all points.

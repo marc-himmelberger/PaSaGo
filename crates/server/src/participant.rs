@@ -18,7 +18,7 @@ use axum::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::store::{Collection, JoinOutcome, Participant, Store, StoreError};
+use crate::store::{Collection, JoinOutcome, OpenError, Participant, Store, StoreError};
 use crate::token::random_hex;
 
 type SharedStore = Arc<Mutex<Store>>;
@@ -40,6 +40,8 @@ enum ApiError {
     BadRequest,
     Unauthorized,
     Conflict,
+    /// The collection is closed and read-only (FR-9).
+    Closed,
     Internal,
 }
 
@@ -50,6 +52,7 @@ impl IntoResponse for ApiError {
             Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Conflict => StatusCode::CONFLICT,
+            Self::Closed => StatusCode::FORBIDDEN,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
         .into_response()
@@ -59,6 +62,16 @@ impl IntoResponse for ApiError {
 impl From<StoreError> for ApiError {
     fn from(_: StoreError) -> Self {
         Self::Internal
+    }
+}
+
+impl From<OpenError> for ApiError {
+    fn from(e: OpenError) -> Self {
+        match e {
+            OpenError::NotFound => Self::NotFound,
+            OpenError::Closed => Self::Closed,
+            OpenError::Store(_) => Self::Internal,
+        }
     }
 }
 
@@ -95,6 +108,7 @@ async fn join_info(
         "municipality": c.municipality_name,
         "layout_name": c.layout_name,
         "day": c.day,
+        "closed": store.is_closed(&c),
     })))
 }
 
@@ -114,6 +128,7 @@ async fn join(
     }
     let mut store = lock(&store)?;
     let c = find(&store, &token)?;
+    store.ensure_open(c.id)?;
     let session = random_hex();
     match store.join_collection(c.id, nickname, &session)? {
         JoinOutcome::Joined(p) => Ok((
@@ -154,6 +169,8 @@ async fn collection(
         "municipality": c.municipality_name,
         "layout_name": c.layout_name,
         "day": c.day,
+        "closed": store.is_closed(&c),
+        "closes_at": c.closes_at(),
         "collection_point": { "lon": c.collection_point.lon, "lat": c.collection_point.lat },
         "me": { "id": me.id, "nickname": me.nickname },
         "areas": areas,

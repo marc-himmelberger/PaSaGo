@@ -3,12 +3,15 @@
 //! Nothing outside this module sees SQL. A later move to another database
 //! only has to replace this module.
 
+mod closing;
 mod collections;
+pub use closing::OpenError;
 pub use collections::{
     Collection, CollectionArea, CollectionPieceDetail, CreateOutcome, JoinOutcome, Participant,
 };
 
 use std::path::Path;
+use std::sync::Arc;
 
 use domain::{Coord, PieceStatus};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -142,6 +145,8 @@ pub enum AssignOutcome {
 /// The database.
 pub struct Store {
     conn: Connection,
+    /// Current time for closing collections (FR-9); see `closing`.
+    clock: Arc<dyn domain::closing::Clock>,
 }
 
 impl Store {
@@ -166,7 +171,11 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(markings::SCHEMA)?;
         conn.execute_batch(collections::SCHEMA)?;
-        Ok(Self { conn })
+        collections::migrate(&conn)?;
+        Ok(Self {
+            conn,
+            clock: Arc::new(crate::clock::SystemClock),
+        })
     }
 
     /// Stores a new street data version with its pieces, all or nothing.

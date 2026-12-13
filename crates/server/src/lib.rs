@@ -1,6 +1,7 @@
 //! PaSaGo server: persistence (SQLite) and the street data import.
 
 pub mod admin;
+pub mod clock;
 #[cfg(feature = "demo")]
 pub mod demo;
 pub mod import;
