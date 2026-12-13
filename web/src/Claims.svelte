@@ -27,7 +27,7 @@
   const emoji = (icon: string) => VEHICLE_ICONS.find((i) => i.id === icon)?.emoji ?? "";
 
   onMount(() => {
-    log = new OperationLog(token, session, (s) => (current = s));
+    log = new OperationLog(token, session, (s) => (current = s), me);
     log.start();
     return () => log?.stop();
   });

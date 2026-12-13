@@ -2,6 +2,7 @@
 // server's log live by long polling (see crates/server/src/oplog.rs). The state is
 // derived from the log by the domain code (WASM), never computed here.
 import { loadDomain } from "./domain";
+import { getSync, type QueuedSendResult, type SyncCenter } from "./sync";
 
 export type VehicleIconId = "duck" | "hedgehog" | "snail" | "frog" | "penguin" | "owl" | "octopus" | "pig";
 
@@ -39,23 +40,27 @@ export type OperationKind =
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };
 
-function newOperationId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 export class OperationLog {
   private entries: unknown[] = [];
   private lastSeq = 0;
   private running = false;
   private abort = new AbortController();
+  private sync: SyncCenter;
+  private unsubscribe: (() => void) | undefined;
   state: CollectionState = { vehicles: [], last_seq: 0, claims: {}, pieces: {} };
 
+  /**
+   * `author` is the participant's id: with it, operations still waiting in the offline queue
+   * show in the state right away (the server's answer replaces them later).
+   */
   constructor(
     private token: string,
     private session: () => string,
     private onChange: (state: CollectionState) => void,
-  ) {}
+    private author?: number,
+  ) {
+    this.sync = getSync(token, session);
+  }
 
   private url(query = ""): string {
     return `/api/collections/${this.token}/operations${query}`;
@@ -70,43 +75,41 @@ export class OperationLog {
     if (this.running) return;
     this.running = true;
     this.abort = new AbortController();
+    this.unsubscribe = this.sync.onQueueChange(() => void this.recompute());
     void this.follow();
   }
 
   stop() {
     this.running = false;
     this.abort.abort();
+    this.unsubscribe?.();
   }
 
   /**
-   * Sends an operation. It gets an id once and is resent with the same id until
-   * the server answers, which is harmless: the server applies an id only once.
+   * Sends an operation through the offline queue (sync.ts). It gets an id once and keeps it
+   * for every attempt, which is harmless: the server applies an id only once. Without
+   * connection the answer is `{ok: true, queued: true}`; it is sent on reconnection.
    */
-  async send(kind: OperationKind): Promise<SendResult> {
-    const body = JSON.stringify({ id: newOperationId(), ...kind });
-    for (let attempt = 0; attempt < 5; attempt++) {
+  async send(kind: OperationKind): Promise<QueuedSendResult> {
+    const result = await this.sync.sendOperation(kind);
+    if (result.ok && !result.queued) {
       try {
-        const res = await fetch(this.url(), { method: "POST", headers: this.headers(), body });
-        if (res.ok) {
-          await this.pull(0);
-          return { ok: true };
-        }
-        if (res.status === 422) return { ok: false, rejected: (await res.json()).rejected };
-        if (res.status < 500) return { ok: false };
+        await this.pull(0);
       } catch {
-        // Network trouble: try again with the same id.
+        // The log follower catches up.
       }
-      await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
     }
-    return { ok: false };
+    return result;
   }
 
   private async follow() {
     while (this.running) {
       try {
         await this.pull(20);
+        this.sync.reportNetwork(true);
       } catch {
         if (!this.running) return;
+        this.sync.reportNetwork(false);
         await new Promise((r) => setTimeout(r, 2000));
       }
     }
@@ -124,8 +127,18 @@ export class OperationLog {
     if (fresh.length === 0) return;
     this.entries.push(...fresh);
     this.lastSeq = fresh[fresh.length - 1].seq;
+    await this.recompute();
+  }
+
+  /** Derives the state from the log, with the waiting operations on top when the author is known. */
+  private async recompute() {
     const domain = await loadDomain();
-    this.state = JSON.parse(domain.deriveState(JSON.stringify(this.entries)));
+    const log = JSON.stringify(this.entries);
+    this.state = JSON.parse(
+      this.author === undefined
+        ? domain.deriveState(log)
+        : domain.deriveStateWithPending(log, this.sync.queue, this.author),
+    );
     this.onChange(this.state);
   }
 }

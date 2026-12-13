@@ -40,7 +40,7 @@
     log = new OperationLog(token, session, (s) => {
       current = s;
       if (s.vehicles.some((v) => v.members.some((m) => !participants.some((p) => p.id === m)))) refresh();
-    });
+    }, me);
     log.start();
     return () => log?.stop();
   });
