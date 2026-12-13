@@ -120,6 +120,7 @@ fn progress_piece(p: &LayoutPiece) -> ProgressPiece {
     ProgressPiece {
         length_m: p.piece.length_m,
         status: p.status,
+        right_status: None,
         marking: p.marking,
         assignment: p.assignment,
     }

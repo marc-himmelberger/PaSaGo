@@ -2,7 +2,10 @@
 //! here, per collection, in the order operations are appended: that is the
 //! fixed order the server distributes.
 
-use domain::oplog::{LogEntry, Operation, OperationKind, Outcome, Rejection, State};
+use domain::Side;
+use domain::oplog::{
+    LogEntry, Operation, OperationKind, Outcome, PieceTarget, Rejection, State, StatusChange,
+};
 use rusqlite::{OptionalExtension, params};
 
 use super::{Store, StoreError};
@@ -62,12 +65,22 @@ impl Store {
                 return Ok(AppendOutcome::Rejected(Rejection::UnknownArea));
             }
         }
+        if let OperationKind::MarkCollected { pieces } = &operation.kind
+            && let Some(rejection) = check_pieces(&tx, collection_id, pieces)?
+        {
+            return Ok(AppendOutcome::Rejected(rejection));
+        }
         let log = read_log(&tx, collection_id, 0)?;
         let mut state = State::from_log(&log);
         match state.apply(operation) {
             Outcome::Rejected(r) => return Ok(AppendOutcome::Rejected(r)),
             Outcome::Duplicate => return Ok(AppendOutcome::Duplicate(0)),
             Outcome::Applied => {}
+        }
+        // The state derived from the log is the truth; the piece table is its materialized
+        // form, written in the same transaction so progress can be read without replaying.
+        for change in state.changes_of(&operation.id) {
+            write_change(&tx, collection_id, change)?;
         }
         let seq = log.last().map_or(1, |e| e.seq + 1);
         let kind = serde_json::to_string(&operation.kind)?;
@@ -96,6 +109,59 @@ impl Store {
     pub fn operations(&self, collection_id: i64, after: u64) -> Result<Vec<LogEntry>, StoreError> {
         read_log(&self.conn, collection_id, after)
     }
+}
+
+/// Every piece must belong to the collection; a half only on a piece that has halves.
+fn check_pieces(
+    tx: &rusqlite::Transaction<'_>,
+    collection_id: i64,
+    pieces: &[PieceTarget],
+) -> Result<Option<Rejection>, StoreError> {
+    let mut q = tx.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM collection_piece_half h
+                        WHERE h.collection_id = cp.collection_id AND h.piece_id = cp.piece_id)
+         FROM collection_piece cp JOIN piece p ON p.id = cp.piece_id
+         WHERE cp.collection_id = ?1 AND p.osm_way_id = ?2 AND p.idx = ?3",
+    )?;
+    for target in pieces {
+        let has_halves: Option<bool> = q
+            .query_row(params![collection_id, target.way, target.index], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        match has_halves {
+            None => return Ok(Some(Rejection::UnknownPiece)),
+            Some(false) if target.side.is_some() => return Ok(Some(Rejection::InvalidHalf)),
+            Some(_) => {}
+        }
+    }
+    Ok(None)
+}
+
+/// Writes one status change into the collection's piece row.
+fn write_change(
+    tx: &rusqlite::Transaction<'_>,
+    collection_id: i64,
+    change: &StatusChange,
+) -> Result<(), StoreError> {
+    let after = change.after.as_str();
+    // The left half shares the column `status` with the whole piece; `status_right` is
+    // empty while both halves are the same, so it is filled before `status` changes.
+    let set = match change.side {
+        None => "status = ?4, status_right = NULL",
+        Some(Side::Left) => "status_right = COALESCE(status_right, status), status = ?4",
+        Some(Side::Right) => "status_right = ?4",
+    };
+    tx.execute(
+        &format!(
+            "UPDATE collection_piece SET {set}
+             WHERE collection_id = ?1 AND piece_id =
+                   (SELECT id FROM piece WHERE osm_way_id = ?2 AND idx = ?3
+                    AND version_id = (SELECT version_id FROM collection WHERE id = ?1))"
+        ),
+        params![collection_id, change.way, change.index, after],
+    )?;
+    Ok(())
 }
 
 fn read_log(

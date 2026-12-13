@@ -18,14 +18,24 @@ export const VEHICLE_ICONS: { id: VehicleIconId; emoji: string; label: string }[
 ];
 
 export type Vehicle = { id: string; team_name: string; icon: VehicleIconId; members: number[] };
-export type CollectionState = { vehicles: Vehicle[]; last_seq: number; claims: Record<string, number> };
+export type HalfStatuses = { left: PieceStatusId; right: PieceStatusId };
+export type PieceStatusId = "open" | "collected" | "controlled" | "excluded";
+export type PieceTarget = { way: number; index: number; side?: "left" | "right" };
+export type CollectionState = {
+  vehicles: Vehicle[];
+  last_seq: number;
+  claims: Record<string, number>;
+  /** Pieces that are not Open everywhere, by `way:index`. */
+  pieces: Record<string, HalfStatuses>;
+};
 
 /** What an operation does; the same shapes as `domain::oplog::OperationKind`. */
 export type OperationKind =
   | { type: "create_vehicle"; team_name: string; icon: VehicleIconId }
   | { type: "join_vehicle"; vehicle_id: string }
   | { type: "leave_vehicle" }
-  | { type: "claim_area"; area_id: number };
+  | { type: "claim_area"; area_id: number }
+  | { type: "mark_collected"; pieces: PieceTarget[] };
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };
 
@@ -39,7 +49,7 @@ export class OperationLog {
   private lastSeq = 0;
   private running = false;
   private abort = new AbortController();
-  state: CollectionState = { vehicles: [], last_seq: 0, claims: {} };
+  state: CollectionState = { vehicles: [], last_seq: 0, claims: {}, pieces: {} };
 
   constructor(
     private token: string,

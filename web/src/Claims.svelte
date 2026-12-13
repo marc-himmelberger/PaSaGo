@@ -17,7 +17,7 @@
     areas: { id: number; name: string }[];
   } = $props();
 
-  let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {} });
+  let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let error = $state("");
   let log: OperationLog | undefined;
 

@@ -15,6 +15,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
+use domain::{
+    PieceAssignment, PieceStatus, Progress, ProgressPiece, area_progress, effective_status,
+    overall_progress,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -32,6 +36,7 @@ pub fn router(store: SharedStore) -> Router {
         .route("/join/{token}", get(join_info).post(join))
         .route("/collections/{token}", get(collection))
         .route("/collections/{token}/pieces", get(pieces))
+        .route("/collections/{token}/progress", get(progress))
         .with_state(store)
 }
 
@@ -178,6 +183,52 @@ async fn collection(
     })))
 }
 
+/// Progress by length (PRD FR-17, FR-18): `overall` and one entry per area, in metres.
+/// Excluded and marked pieces are not counted.
+async fn progress(
+    State(store): State<SharedStore>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, ApiError> {
+    let store = lock(&store)?;
+    let c = find(&store, &token)?;
+    authenticate(&store, &headers, &c)?;
+    let pieces: Vec<ProgressPiece> = store
+        .collection_pieces(c.id)?
+        .iter()
+        .map(|p| ProgressPiece {
+            length_m: p.piece.length_m,
+            status: p.status,
+            right_status: p.right_status,
+            marking: p.marking,
+            assignment: p.assignment,
+        })
+        .collect();
+    let areas = store.collection_areas(c.id)?;
+    let view = |p: Progress| {
+        json!({
+            "controlled_m": p.controlled_m,
+            "collected_m": p.collected_m,
+            "open_m": p.open_m,
+            "total_m": p.total_m(),
+        })
+    };
+    let ids: Vec<i64> = areas.iter().map(|a| a.id).collect();
+    let per_area: Vec<Value> = areas
+        .iter()
+        .map(|a| {
+            let mut v = view(area_progress(&pieces, a.id));
+            v["area_id"] = json!(a.id);
+            v["name"] = json!(a.name);
+            v
+        })
+        .collect();
+    Ok(Json(json!({
+        "overall": view(overall_progress(&pieces, &ids)),
+        "areas": per_area,
+    })))
+}
+
 /// The collection's pieces as GeoJSON with the collection's own status and snapshot area.
 async fn pieces(
     State(store): State<SharedStore>,
@@ -190,16 +241,27 @@ async fn pieces(
     let features: Vec<Value> = store
         .collection_pieces(c.id)?
         .into_iter()
-        .map(|(piece, area_id, status)| {
+        .map(|p| {
             let coordinates: Vec<[f64; 2]> =
-                piece.geometry.iter().map(|p| [p.lon, p.lat]).collect();
+                p.piece.geometry.iter().map(|c| [c.lon, c.lat]).collect();
+            let (left, right) = match p.assignment {
+                PieceAssignment::Halves { left, right } => (left, right),
+                _ => (None, None),
+            };
+            // The marking of the layout makes a piece Excluded, whatever it was collected as.
+            let status = |s: PieceStatus| effective_status(s, p.marking).as_str();
             json!({
                 "type": "Feature",
                 "properties": {
-                    "street": piece.street_name,
-                    "length_m": piece.length_m,
-                    "status": status,
-                    "area_id": area_id,
+                    "way": p.piece.osm_way_id,
+                    "index": p.piece.index,
+                    "street": p.piece.street_name,
+                    "length_m": p.piece.length_m,
+                    "status": status(p.status),
+                    "status_right": status(p.right_status.unwrap_or(p.status)),
+                    "area_id": p.area_id,
+                    "left_area_id": left,
+                    "right_area_id": right,
                 },
                 "geometry": { "type": "LineString", "coordinates": coordinates },
             })
