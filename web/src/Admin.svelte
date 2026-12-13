@@ -84,7 +84,7 @@
               <li data-testid="version">Strassendaten-Version {v.number}: {v.piece_count} Stücke</li>
             {/each}
           </ul>
-          <Layouts municipalityId={m.id} {api} hasVersion={m.versions.length > 0} />
+          <Layouts municipalityId={m.id} {api} hasVersion={m.versions.length > 0} latestVersion={m.versions.length ? Math.max(...m.versions.map((v) => v.number)) : null} />
           <Collections municipalityId={m.id} municipalityName={m.name} {api} />
         </li>
       {/each}

@@ -6,7 +6,30 @@
   type Api = (method: string, path: string, body?: unknown) => Promise<Response>;
   type Layout = { id: number; name: string; version: { id: number; number: number }; areas: unknown[] };
 
-  let { municipalityId, api, hasVersion }: { municipalityId: number; api: Api; hasVersion: boolean } = $props();
+  type ChangedPiece = {
+    way: number;
+    index: number;
+    street: string | null;
+    length_m: number | null;
+    areas: string[];
+    marking: string | null;
+  };
+  type Review = { from_version: number; to_version: number; changed: ChangedPiece[] };
+
+  let {
+    municipalityId,
+    api,
+    hasVersion,
+    latestVersion = null,
+  }: { municipalityId: number; api: Api; hasVersion: boolean; latestVersion?: number | null } = $props();
+
+  const MARKINGS: Record<string, string> = {
+    no_entrances: "keine Hauseingänge",
+    not_relevant: "nicht relevant",
+    not_drivable: "nicht befahrbar",
+  };
+
+  let review = $state<(Review & { name: string }) | null>(null);
 
   let layouts = $state<Layout[]>([]);
   let newName = $state("");
@@ -69,10 +92,16 @@
     } catch {
       return (message = "Die Datei ist keine gültige Gebietsaufteilung");
     }
-    const res = await api("POST", `/municipalities/${municipalityId}/layouts/import`, doc);
+    // The layout is created on the latest street data version; pieces whose streets changed
+    // since the export are listed for review (FR-1a).
+    const target = latestVersion === null ? "" : `?version=${latestVersion}`;
+    const res = await api("POST", `/municipalities/${municipalityId}/layouts/import${target}`, doc);
     input.value = "";
+    review = null;
     if (!res.ok) return (message = "Import fehlgeschlagen: Die Datei passt nicht zu dieser Gemeinde und ihren Strassendaten");
+    const imported: Layout & { review: Review } = await res.json();
     message = "Gebietsaufteilung importiert";
+    if (imported.review.changed.length > 0) review = { name: imported.name, ...imported.review };
     await refresh();
   }
 
@@ -118,6 +147,28 @@
     </label>
   {/if}
   <p data-testid="layouts-message">{message}</p>
+  {#if review}
+    <section data-testid="review">
+      <h4>
+        Geänderte Stücke prüfen: «{review.name}» (Strassendaten-Version {review.from_version} auf {review.to_version})
+      </h4>
+      <p>
+        Diese Stücke gibt es in der neuen Strassendaten-Version nicht mehr in gleicher Form. Sie sind in der neuen
+        Gebietsaufteilung nicht zugeteilt und müssen im Editor neu zugeteilt werden.
+      </p>
+      <ul>
+        {#each review.changed as piece (`${piece.way}/${piece.index}`)}
+          <li data-testid="changed-piece">
+            {piece.street ?? "Strasse ohne Namen"}{piece.length_m === null ? "" : `, ${Math.round(piece.length_m)} m`}
+            (Stück {piece.way}/{piece.index}){piece.areas.length ? `, Gebiet ${piece.areas.join(" / ")}` : ""}{piece.marking
+              ? `, Markierung ${MARKINGS[piece.marking] ?? piece.marking}`
+              : ""}
+          </li>
+        {/each}
+      </ul>
+      <button onclick={() => (review = null)}>Prüfung abschliessen</button>
+    </section>
+  {/if}
   {#if editing !== null}
     {#key editing}
       <LayoutEditor
