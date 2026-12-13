@@ -9,6 +9,9 @@ const demoAddress = `127.0.0.1:${DEMO_PORT}`;
 
 export default defineConfig({
   testDir: "./tests",
+  // The default 5 s is too tight with all workers sharing the machine: software WebGL map start,
+  // WASM load and the 3 s position polling are slow when cold or under load (not a product bug).
+  expect: { timeout: 15_000 },
   use: {
     baseURL: `http://${address}`,
     // Software WebGL so MapLibre also renders headless in CI and WSL2.
