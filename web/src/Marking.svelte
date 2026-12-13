@@ -55,6 +55,12 @@
   let lastSeqShown = -1;
   let loadingProgress = false;
   let reload = false;
+  // Tools of FR-23/FR-24: tap a section or drag a range; collect several into one selection.
+  let tool = $state<"tap" | "drag">("tap");
+  let multi = $state(false);
+  let both = $state(false);
+  let selection = $state<{ label: string; targets: PieceTarget[] }[]>([]);
+  let ignoreClicksUntil = 0;
 
   const headers = () => ({ "X-Session": session() });
 
@@ -80,10 +86,13 @@
     const source = map?.getSource("pieces") as maplibregl.GeoJSONSource | undefined;
     if (!source || features.length === 0) return;
     const known = logState?.pieces ?? {};
+    const picked = new Set(selection.flatMap((g) => g.targets.map(keyOf)));
     const painted = features.map((f) => {
-      const entry = known[`${f.properties.way}:${f.properties.index}`];
-      if (!entry || f.properties.status === "excluded") return f;
-      return { ...f, properties: { ...f.properties, status: entry.left, status_right: entry.right } };
+      const key = `${f.properties.way}:${f.properties.index}`;
+      const entry = known[key];
+      const selected = picked.has(key);
+      if (!entry || f.properties.status === "excluded") return { ...f, properties: { ...f.properties, selected } };
+      return { ...f, properties: { ...f.properties, status: entry.left, status_right: entry.right, selected } };
     });
     source.setData({ type: "FeatureCollection", features: painted } as never);
   }
@@ -97,20 +106,9 @@
     }
   }
 
-  async function tap(event: maplibregl.MapMouseEvent) {
-    if (!map || closed) return;
-    const keys = new Set(
-      map.queryRenderedFeatures(event.point, { layers: [HIT_LAYER] }).map((f) => `${f.properties.way}:${f.properties.index}`),
-    );
-    const candidates = features.filter((f) => keys.has(`${f.properties.way}:${f.properties.index}`));
-    const m = map;
-    const found = nearestPiece(event.point, candidates, (p) => m.project(p));
-    if (!found) return;
-    const props = found.feature.properties;
-    const isBorder = props.left_area_id !== null || props.right_area_id !== null;
-    const side = isBorder ? found.side : undefined;
-    const domain = await loadDomain();
-    const pieces = features.map((f) => ({
+  /** The pieces as the domain code wants them. */
+  function wirePieces() {
+    return features.map((f) => ({
       way: f.properties.way,
       index: f.properties.index,
       geometry: f.geometry.coordinates,
@@ -118,18 +116,118 @@
       left_area_id: f.properties.left_area_id,
       right_area_id: f.properties.right_area_id,
     }));
-    const tapJson = JSON.stringify({ way: props.way, index: props.index, ...(side ? { side } : {}) });
-    const targets: PieceTarget[] = JSON.parse(domain.tapTargets(JSON.stringify(pieces), tapJson));
-    if (targets.length === 0) return;
+  }
+
+  /** The street piece under a screen point (and the side of its line), if any. */
+  function pick(point: { x: number; y: number }) {
+    if (!map) return undefined;
+    const keys = new Set(
+      map.queryRenderedFeatures(point as never, { layers: [HIT_LAYER] }).map((f) => `${f.properties.way}:${f.properties.index}`),
+    );
+    const candidates = features.filter((f) => keys.has(`${f.properties.way}:${f.properties.index}`));
+    const m = map;
+    const found = nearestPiece(point, candidates, (p) => m.project(p));
+    if (!found) return undefined;
+    const props = found.feature.properties;
+    const isBorder = props.left_area_id !== null || props.right_area_id !== null;
+    return { props, side: isBorder ? found.side : undefined };
+  }
+
+  async function send(targets: PieceTarget[], what: string) {
     failed = false;
     const result = await log!.send({ type: "mark_collected", pieces: targets });
     if (result.ok) {
-      message = `${props.street ?? "Strasse"} markiert`;
+      message = `${what} markiert`;
       if (result.queued) message += " (gespeichert, wird bei Verbindung gesendet)";
     } else {
       failed = true;
-      message = "Markieren hat nicht geklappt. Bitte nochmals tippen.";
+      message = "Markieren hat nicht geklappt. Bitte nochmals versuchen.";
     }
+  }
+
+  const keyOf = (t: PieceTarget) => `${t.way}:${t.index}`;
+
+  /** A tap or drag found these targets: mark them at once, or add them to the selection (FR-24). */
+  async function chosen(targets: PieceTarget[], label: string) {
+    if (targets.length === 0) return;
+    if (!multi) return send(targets, label);
+    const touched = new Set(targets.map(keyOf));
+    if (selection.some((g) => g.targets.some((t) => touched.has(keyOf(t))))) {
+      // Choosing a selected street again takes it out of the selection.
+      selection = selection.filter((g) => !g.targets.some((t) => touched.has(keyOf(t))));
+    } else {
+      selection = [...selection, { label, targets }];
+    }
+    paint();
+  }
+
+  /** The whole selection as ONE operation: one history entry, undone as a whole. */
+  async function confirmSelection() {
+    if (selection.length === 0) return;
+    const domain = await loadDomain();
+    const targets: PieceTarget[] = JSON.parse(domain.mergeTargets(JSON.stringify(selection.map((g) => g.targets))));
+    const what = selection.length === 1 ? selection[0].label : `${selection.length} Strassen`;
+    selection = [];
+    paint();
+    await send(targets, what);
+  }
+
+  function clearSelection() {
+    selection = [];
+    paint();
+  }
+
+  async function tap(event: maplibregl.MapMouseEvent) {
+    if (!map || closed || Date.now() < ignoreClicksUntil) return;
+    const found = pick(event.point);
+    if (!found) return;
+    const { props, side } = found;
+    const domain = await loadDomain();
+    const tapJson = JSON.stringify({ way: props.way, index: props.index, ...(side ? { side } : {}) });
+    let targets: PieceTarget[] = JSON.parse(domain.tapTargets(JSON.stringify(wirePieces()), tapJson));
+    if (both) targets = JSON.parse(domain.bothHalves(JSON.stringify(targets)));
+    await chosen(targets, props.street ?? "Strasse");
+  }
+
+  // Dragging along a street (FR-24): only in the drag tool, where the map does not pan.
+  let drag: { way: number; side?: "left" | "right"; street: string; from: [number, number]; at: { x: number; y: number } } | undefined;
+  let dragEnd: [number, number] | undefined;
+
+  function dragStart(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    if (tool !== "drag" || closed) return;
+    const found = pick(event.point);
+    if (!found) return;
+    drag = {
+      way: found.props.way,
+      side: found.side,
+      street: found.props.street ?? "Strasse",
+      from: [event.lngLat.lng, event.lngLat.lat],
+      at: event.point,
+    };
+    dragEnd = undefined;
+  }
+
+  function dragMove(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    if (drag) dragEnd = [event.lngLat.lng, event.lngLat.lat];
+  }
+
+  async function dragStop(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    const started = drag;
+    drag = undefined;
+    if (!started || !map) return;
+    const end = event.type === "touchend" ? dragEnd : ([event.lngLat.lng, event.lngLat.lat] as [number, number]);
+    if (!end || Math.hypot(event.point.x - started.at.x, event.point.y - started.at.y) < 6) return; // a tap, not a drag
+    ignoreClicksUntil = Date.now() + 400;
+    const domain = await loadDomain();
+    const rangeJson = JSON.stringify({
+      way: started.way,
+      from: started.from,
+      to: end,
+      ...(started.side ? { side: started.side } : {}),
+      both_halves: both,
+    });
+    const targets: PieceTarget[] = JSON.parse(domain.rangeTargets(JSON.stringify(wirePieces()), rangeJson));
+    await chosen(targets, `${started.street} (Bereich)`);
   }
 
   onMount(() => {
@@ -153,6 +251,12 @@
       paint();
     })();
     m.on("click", handler);
+    m.on("mousedown", dragStart);
+    m.on("touchstart", dragStart);
+    m.on("mousemove", dragMove);
+    m.on("touchmove", dragMove);
+    m.on("mouseup", dragStop);
+    m.on("touchend", dragStop);
     const pointer = () => (m.getCanvas().style.cursor = "pointer");
     const normal = () => (m.getCanvas().style.cursor = "");
     m.on("mouseenter", HIT_LAYER, pointer);
@@ -160,9 +264,28 @@
     return () => {
       active = false;
       m.off("click", handler);
+      m.off("mousedown", dragStart);
+      m.off("touchstart", dragStart);
+      m.off("mousemove", dragMove);
+      m.off("touchmove", dragMove);
+      m.off("mouseup", dragStop);
+      m.off("touchend", dragStop);
       m.off("mouseenter", HIT_LAYER, pointer);
       m.off("mouseleave", HIT_LAYER, normal);
     };
+  });
+
+  // In the drag tool a drag starting on a street marks a range, so the map must not pan then.
+  $effect(() => {
+    const m = map;
+    if (!m) return;
+    if (tool === "drag" && !closed) m.dragPan.disable();
+    else m.dragPan.enable();
+    return () => m.dragPan.enable();
+  });
+
+  $effect(() => {
+    if (!multi && selection.length > 0) clearSelection();
   });
 
   const part = (m: Measure, key: "controlled_m" | "collected_m" | "open_m") => (m.total_m > 0 ? (m[key] / m.total_m) * 100 : 0);
@@ -192,7 +315,26 @@
   {#if closed}
     <p class="hint">Die Sammlung ist geschlossen.</p>
   {:else}
-    <p class="hint">Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren.</p>
+    <p class="hint">
+      {#if tool === "tap"}
+        Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren.
+      {:else}
+        Ziehe entlang einer Strasse, um nur diesen Bereich als gesammelt zu markieren. Die Karte lässt sich in diesem Modus nicht verschieben.
+      {/if}
+    </p>
+    <div class="tools" role="group" aria-label="Markierwerkzeug">
+      <label><input type="radio" name="tool" value="tap" bind:group={tool} data-testid="tool-tap" /> Abschnitt antippen</label>
+      <label><input type="radio" name="tool" value="drag" bind:group={tool} data-testid="tool-drag" /> Bereich ziehen</label>
+      <label><input type="checkbox" bind:checked={multi} data-testid="multi-toggle" /> Mehrere Strassen auswählen</label>
+      <label><input type="checkbox" bind:checked={both} data-testid="both-halves-toggle" /> Beide Strassenseiten markieren</label>
+    </div>
+    {#if multi}
+      <div class="selection" data-testid="selection" data-count={selection.length}>
+        <span data-testid="selection-count">{selection.length === 0 ? "Noch nichts ausgewählt" : `${selection.length} ausgewählt: ${selection.map((g) => g.label).join(", ")}`}</span>
+        <button type="button" disabled={selection.length === 0} onclick={confirmSelection} data-testid="selection-confirm">Auswahl bestätigen</button>
+        <button type="button" disabled={selection.length === 0} onclick={clearSelection} data-testid="selection-clear">Verwerfen</button>
+      </div>
+    {/if}
   {/if}
   <p class="feedback" class:error={failed} data-testid="mark-feedback">{message}</p>
   {#if progress}
@@ -219,6 +361,8 @@
   .marking h2 { font-size: 1rem; margin: 0.5rem 0 0.2rem; }
   ul { list-style: none; padding: 0 !important; margin: 0.3rem 0 0; }
   li .name { font-weight: bold; font-size: 0.9rem; }
+  .tools { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.85rem; margin: 0.3rem 0; }
+  .selection { font-size: 0.85rem; display: flex; flex-direction: column; gap: 0.3rem; margin: 0.3rem 0; }
   .hint { font-size: 0.85rem; margin: 0.3rem 0 0; }
   .feedback { min-height: 1.2em; font-size: 0.85rem; margin: 0.2rem 0 0; }
   .feedback.error { color: #b00020; }

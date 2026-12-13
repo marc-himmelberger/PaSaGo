@@ -109,6 +109,14 @@ export function collectionPieceLayers(): LayerSpecification[] {
       });
     }
   }
+  // The streets of a multi-street selection (FR-24) not yet confirmed.
+  layers.push({
+    id: "pieces-selected",
+    type: "line",
+    source: "pieces",
+    filter: ["==", ["get", "selected"], true],
+    paint: { "line-color": "#ff9800", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 8, 18, 16] },
+  });
   // Wide, almost invisible lines: large touch targets (at least 22 px wide).
   layers.push({
     id: HIT_LAYER,

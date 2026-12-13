@@ -69,10 +69,15 @@ impl From<WirePiece> for SectionPiece {
 /// # Errors
 /// If the pieces are not valid JSON of the expected shape.
 pub fn tap_targets_json(pieces_json: &str, tap_json: &str) -> Result<String, serde_json::Error> {
-    let wire: Vec<WirePiece> = serde_json::from_str(pieces_json)?;
-    let pieces: Vec<SectionPiece> = wire.into_iter().map(SectionPiece::from).collect();
+    let pieces = pieces_from_json(pieces_json)?;
     let tap: PieceTarget = serde_json::from_str(tap_json)?;
     serde_json::to_string(&tap_targets(&pieces, tap.way, tap.index, tap.side))
+}
+
+/// The pieces as the browser sends them (see [`tap_targets_json`]).
+pub(crate) fn pieces_from_json(pieces_json: &str) -> Result<Vec<SectionPiece>, serde_json::Error> {
+    let wire: Vec<WirePiece> = serde_json::from_str(pieces_json)?;
+    Ok(wire.into_iter().map(SectionPiece::from).collect())
 }
 
 fn near(a: Coord, b: Coord) -> bool {
@@ -141,7 +146,7 @@ pub fn tap_targets(
 }
 
 /// The target that marks exactly the part of `piece` that belongs to `area`, if any.
-fn target_in_area(piece: &SectionPiece, area: Option<i64>) -> Option<PieceTarget> {
+pub(crate) fn target_in_area(piece: &SectionPiece, area: Option<i64>) -> Option<PieceTarget> {
     let side = match piece.assignment {
         PieceAssignment::Whole(a) if Some(a) == area => None,
         PieceAssignment::Unassigned if area.is_none() => None,

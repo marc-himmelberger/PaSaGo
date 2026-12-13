@@ -62,6 +62,14 @@ _Avoid_: Flag, tag, blocklist
 To set Open pieces to Collected by hand (a tap on a street section) or later by GPS. It is an operation in the operation log; it never lowers a status. Not to be confused with a Marking, which is a label of an area layout.
 _Avoid_: Tick (in code), check off, flag
 
+**Range** (Bereich):
+The part of one street that a drag along it covers, from the piece at the start of the drag to the piece at its end, within the area where the drag started. It is marked like a street section.
+_Avoid_: Stretch, interval, slice
+
+**Selection** (Auswahl):
+Several street sections or ranges the participant has picked in a row and confirms together. Confirming marks them as one action: one operation, one entry in the History, undone as a whole.
+_Avoid_: Batch, multi-select (in docs), basket
+
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
 _Avoid_: Depot, base, drop-off

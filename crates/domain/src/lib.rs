@@ -9,6 +9,7 @@ pub mod interpretation;
 pub mod oplog;
 pub mod position;
 pub mod queue;
+pub mod range;
 pub mod ranking;
 pub mod simulation;
 pub mod tap;
