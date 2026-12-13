@@ -1,8 +1,9 @@
+import { DEMO_URL } from "../test-env";
 import { expect, test, type Locator } from "@playwright/test";
 import { ADMIN_PASSWORD } from "../test-env";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
-test.use({ baseURL: "http://127.0.0.1:4175" });
+test.use({ baseURL: DEMO_URL });
 
 // Geometry of the fictional demo streets (crates/server/tests/fixtures/musterhausen_v1.json):
 // the pieces span lon 8.0 to 8.00198 and lat 47.0 to 47.0009. The editor fits the map to them

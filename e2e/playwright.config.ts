@@ -2,11 +2,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defineConfig } from "@playwright/test";
-import { ADMIN_PASSWORD } from "./test-env";
+import { ADMIN_PASSWORD, DEMO_PORT, OVERPASS_PORT, PORT } from "./test-env";
 
-const address = "127.0.0.1:4173";
-const overpassPort = 4174;
-const demoAddress = "127.0.0.1:4175";
+const address = `127.0.0.1:${PORT}`;
+const demoAddress = `127.0.0.1:${DEMO_PORT}`;
 
 export default defineConfig({
   testDir: "./tests",
@@ -18,9 +17,10 @@ export default defineConfig({
   webServer: [
     {
       // A fake Overpass API serving the fictional municipality.
-      command: `node overpass-stub.mjs ${overpassPort}`,
-      url: `http://127.0.0.1:${overpassPort}/health`,
-      reuseExistingServer: !process.env.CI,
+      command: `node overpass-stub.mjs ${OVERPASS_PORT}`,
+      url: `http://127.0.0.1:${OVERPASS_PORT}/health`,
+      // Never adopt a server we did not start: a foreign one has foreign state (or another checkout's build).
+      reuseExistingServer: false,
     },
     {
       // The server serves the built page (run `pnpm build:web` first).
@@ -33,10 +33,11 @@ export default defineConfig({
         PASAGO_TILES_DIR: "tiles",
         PASAGO_ADMIN_PASSWORD: ADMIN_PASSWORD,
         PASAGO_DB: join(mkdtempSync(join(tmpdir(), "pasago-e2e-")), "pasago.sqlite"),
-        PASAGO_OVERPASS_URL: `http://127.0.0.1:${overpassPort}`,
+        PASAGO_OVERPASS_URL: `http://127.0.0.1:${OVERPASS_PORT}`,
       },
       url: `http://${address}/health`,
-      reuseExistingServer: !process.env.CI,
+      // Never adopt a server we did not start: a foreign one has foreign state (or another checkout's build).
+      reuseExistingServer: false,
       timeout: 180_000,
     },
     {
@@ -51,7 +52,8 @@ export default defineConfig({
         PASAGO_ADMIN_PASSWORD: ADMIN_PASSWORD,
       },
       url: `http://${demoAddress}/health`,
-      reuseExistingServer: !process.env.CI,
+      // Never adopt a server we did not start: a foreign one has foreign state (or another checkout's build).
+      reuseExistingServer: false,
       timeout: 180_000,
     },
   ],

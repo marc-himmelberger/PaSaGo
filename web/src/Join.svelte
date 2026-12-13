@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
+  import { preloadBaseMap } from "./mapCache";
   import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
 
@@ -32,7 +33,13 @@
   let mapElement = $state<HTMLDivElement>();
   let mapReady = $state(false);
   let pieceCount = $state(0);
+  // Test hooks: whether the base map was preloaded, and what the map did since.
+  let basemap = $state("network");
+  let idle = $state(0);
+  let mapErrors = $state(0);
+  let roads = $state(0);
   let map: maplibregl.Map | undefined;
+  let drawing = false;
 
   const headers = () => ({ "X-Session": sessionStorage.getItem(sessionKey) ?? "" });
 
@@ -68,14 +75,26 @@
   async function drawMap(current: View) {
     const protocol = new Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
+    // After joining, the base map is loaded in advance (FR-37).
+    const tilesUrl = `${location.origin}/tiles/musterhausen.pmtiles`;
+    const archive = await preloadBaseMap(tilesUrl);
+    if (archive) {
+      protocol.add(archive);
+      basemap = "preloaded";
+    }
     const m = new maplibregl.Map({
       container: mapElement!,
-      style: baseMapStyle(`${location.origin}/tiles/musterhausen.pmtiles`),
+      style: baseMapStyle(tilesUrl),
       center: [current.collection_point.lon, current.collection_point.lat],
       zoom: 15,
       maxZoom: 22,
     });
     map = m;
+    m.on("error", () => (mapErrors += 1));
+    m.on("idle", () => {
+      idle += 1;
+      roads = m.queryRenderedFeatures({ layers: ["roads"] }).length;
+    });
     m.on("load", async () => {
       const pieces = await (
         await fetch(`/api/collections/${token}/pieces`, { headers: headers() })
@@ -118,7 +137,10 @@
 
   // The map is created once the participant is in (the element exists then).
   $effect(() => {
-    if (view && mapElement && !map) drawMap(view);
+    if (view && mapElement && !map && !drawing) {
+      drawing = true;
+      drawMap(view);
+    }
   });
 </script>
 
@@ -150,6 +172,10 @@
     data-testid="map"
     data-ready={mapReady}
     data-pieces={pieceCount}
+    data-basemap={basemap}
+    data-idle={idle || undefined}
+    data-map-errors={mapErrors}
+    data-roads={roads}
   ></div>
   <aside class="panel">
     <p data-testid="me">Du bist <strong>{view.me.nickname}</strong></p>

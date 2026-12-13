@@ -62,6 +62,8 @@ pnpm build:web
 pnpm test:e2e
 ```
 
+The tests never reuse a server they did not start. If another run on the same machine already holds the ports, set `PASAGO_E2E_PORT`, `PASAGO_E2E_OVERPASS_PORT` and `PASAGO_E2E_DEMO_PORT` (defaults 4173, 4174, 4175) to free ones; the run then fails loudly instead of testing against a foreign server.
+
 On Ubuntu 20.04 (e.g. WSL2) Playwright does not offer a Chromium build; prefix both Playwright commands with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu22.04-x64`.
 
 ## Contributing
