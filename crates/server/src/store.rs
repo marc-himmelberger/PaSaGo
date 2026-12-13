@@ -3,6 +3,11 @@
 //! Nothing outside this module sees SQL. A later move to another database
 //! only has to replace this module.
 
+mod collections;
+pub use collections::{
+    Collection, CollectionArea, CollectionPieceDetail, CreateOutcome, JoinOutcome, Participant,
+};
+
 use std::path::Path;
 
 use domain::{Coord, PieceStatus};
@@ -160,6 +165,7 @@ impl Store {
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(markings::SCHEMA)?;
+        conn.execute_batch(collections::SCHEMA)?;
         Ok(Self { conn })
     }
 

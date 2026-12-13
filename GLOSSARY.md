@@ -60,6 +60,14 @@ _Avoid_: Depot, base, drop-off
 Anyone who joined a collection via its link, identified by a nickname per browser session.
 _Avoid_: User, member, volunteer
 
+**Nickname** (Spitzname):
+The name a participant chooses when joining; the only personal information stored. It is unique within a collection and tied to the browser session.
+_Avoid_: Username, account name, real name
+
+**Join Link** (Beitrittslink):
+The link of one collection that participants open to join it; it contains the collection's secret token and needs no account.
+_Avoid_: Invitation, share link, participant link
+
 **Vehicle** (Fahrzeug):
 A team with one tracking device, a team name, an icon and a mode.
 _Avoid_: Car, team (when meaning the device)

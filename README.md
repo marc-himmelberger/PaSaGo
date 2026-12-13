@@ -52,6 +52,8 @@ pnpm dev:web             # alternative: Vite dev server with hot reload (needs t
 
 The base map comes from our own PMTiles file; see [docs/base-map.md](docs/base-map.md).
 
+Collections, join links and nicknames: see [docs/collections.md](docs/collections.md).
+
 End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 4173 and need a built page:
 
 ```sh

@@ -6,6 +6,7 @@
 //! setup functions (layouts, ...) must be added to this router so they are
 //! protected the same way.
 
+mod collections;
 mod layout_transfer;
 mod layouts;
 mod markings;
@@ -127,6 +128,10 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
         .route(
             "/municipalities/{id}/layouts/import",
             post(layout_transfer::import),
+        )
+        .route(
+            "/collections",
+            get(collections::list).post(collections::create),
         )
         .layer(middleware::from_fn_with_state(config, require_password))
         .with_state(AdminState { store, source })
