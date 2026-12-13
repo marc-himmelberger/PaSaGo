@@ -1,0 +1,14 @@
+.git
+.github
+target
+node_modules
+**/node_modules
+web/dist
+web/dist-demo
+web/src/wasm
+web/src/demo/wasm
+e2e/test-results
+e2e/playwright-report
+*.sqlite
+*.db
+.env

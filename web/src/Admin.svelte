@@ -3,6 +3,7 @@
   // go through /api/admin, which the server protects with the admin password.
   import { onMount } from "svelte";
   import Collections from "./Collections.svelte";
+  import Diagnostics from "./Diagnostics.svelte";
   import Layouts from "./Layouts.svelte";
 
   type Version = { id: number; number: number; piece_count: number };
@@ -13,6 +14,7 @@
   let loggedIn = $state(false);
   let municipalities = $state<Municipality[]>([]);
   let message = $state("");
+  let diagnostics = $state(false);
   let relationId = $state("");
   let name = $state("");
 
@@ -73,6 +75,12 @@
       <button type="submit">Anmelden</button>
     </form>
   {:else}
+    {#if diagnostics}
+      <button onclick={() => (diagnostics = false)}>GPS-Diagnose schliessen</button>
+      <Diagnostics />
+    {:else}
+      <button onclick={() => (diagnostics = true)} data-testid="open-diagnostics">GPS-Diagnose öffnen</button>
+    {/if}
     <h2>Gemeinden</h2>
     <ul data-testid="municipalities">
       {#each municipalities as m (m.id)}

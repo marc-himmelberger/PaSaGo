@@ -11,9 +11,27 @@ export type Fix = { lon: number; lat: number; accuracy_m?: number };
 /** Why a source cannot deliver positions. */
 export type PositionSourceError = "denied" | "unavailable" | "unsupported";
 
+/**
+ * What happens around the fixes on a real device; the GPS diagnostics page shows it. Sources
+ * without such conditions (simulator, script) report none.
+ */
+export type SourceEvent =
+  | "wake-lock-held" // the screen is kept awake
+  | "wake-lock-released" // the browser took the wake lock away (e.g. the page was hidden)
+  | "wake-lock-unavailable" // no wake lock: unsupported or refused
+  | "page-hidden" // the page went to the background or the screen was locked
+  | "page-visible"; // the page is back
+
 export interface PositionSource {
-  /** Starts delivering fixes. `onFix` is called on every new fix, `onError` when the source fails. */
-  start(onFix: (fix: Fix) => void, onError: (error: PositionSourceError) => void): void;
+  /**
+   * Starts delivering fixes. `onFix` is called on every new fix, `onError` when the source fails,
+   * the optional `onEvent` on every {@link SourceEvent}.
+   */
+  start(
+    onFix: (fix: Fix) => void,
+    onError: (error: PositionSourceError) => void,
+    onEvent?: (event: SourceEvent) => void,
+  ): void;
   /** Stops delivering fixes and releases everything the source holds (e.g. wake lock). */
   stop(): void;
 }
@@ -34,12 +52,12 @@ function lazySimulator(): PositionSource {
   let inner: PositionSource | undefined;
   let stopped = false;
   return {
-    start(onFix, onError) {
+    start(onFix, onError, onEvent) {
       stopped = false;
       void import("./demo/simulatorSource").then(({ simulatorSource, optionsFromSearch }) => {
         if (stopped) return;
         inner = simulatorSource(optionsFromSearch(location.search));
-        inner.start(onFix, onError);
+        inner.start(onFix, onError, onEvent);
       });
     },
     stop() {
