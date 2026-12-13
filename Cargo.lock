@@ -985,6 +985,7 @@ version = "0.0.0"
 dependencies = [
  "axum",
  "domain",
+ "getrandom 0.4.4",
  "rusqlite",
  "serde",
  "serde_json",

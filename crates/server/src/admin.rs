@@ -6,6 +6,7 @@
 //! setup functions (layouts, ...) must be added to this router so they are
 //! protected the same way.
 
+mod collections;
 mod layouts;
 
 use std::sync::{Arc, Mutex};
@@ -107,6 +108,10 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
         .route(
             "/layouts/{id}/pieces/{way}/{index}/area",
             put(layouts::assign_piece),
+        )
+        .route(
+            "/collections",
+            get(collections::list).post(collections::create),
         )
         .layer(middleware::from_fn_with_state(config, require_password))
         .with_state(AdminState { store, source })
