@@ -65,6 +65,10 @@ _Avoid_: Assignment, allocation, beanspruchen, zuweisen
 **Status** (Status):
 The state of a piece: Open, Collected, Controlled, or Excluded.
 
+**Open** (offen):
+A piece that has not been collected yet; the initial status of every piece.
+_Avoid_: Todo, pending, uncollected
+
 **Collected** (gesammelt):
 A piece has been collected, by GPS or by hand; there is no separate state for traditional collection.
 _Avoid_: Done, finished, cleared

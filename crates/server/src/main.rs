@@ -1,16 +1,10 @@
-//! PaSaGo server (walking skeleton: health check and the built web page).
+//! PaSaGo server: street data import, map data, tiles and the built web page.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
-use axum::{Router, routing::get};
-use tower_http::services::ServeDir;
-
-/// Serves `/health` and, for everything else, the files of the built web page.
-fn app(web_dir: &Path) -> Router {
-    Router::new()
-        .route("/health", get(|| async { "ok" }))
-        .fallback_service(ServeDir::new(web_dir))
-}
+use server::store::Store;
+use server::web::{AppDirs, app};
 
 /// `server import --relation <osm relation id> --name <name> [--db <file>] [--overpass <url>]`
 ///
@@ -48,6 +42,19 @@ fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+/// The database file (`PASAGO_DB`); with the `demo` feature and `PASAGO_DEMO=1`
+/// instead an in-memory database with the fictional demo municipality.
+fn open_store() -> Result<Store, Box<dyn std::error::Error>> {
+    #[cfg(feature = "demo")]
+    if std::env::var("PASAGO_DEMO").is_ok_and(|v| v == "1") {
+        let mut store = Store::open_in_memory()?;
+        server::demo::seed(&mut store)?;
+        return Ok(store);
+    }
+    let db = std::env::var("PASAGO_DB").unwrap_or_else(|_| "pasago.sqlite".to_owned());
+    Ok(Store::open(std::path::Path::new(&db))?)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -55,47 +62,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return run_import(&args[1..]);
     }
     let address = std::env::var("PASAGO_ADDRESS").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
-    let web_dir =
-        PathBuf::from(std::env::var("PASAGO_WEB_DIR").unwrap_or_else(|_| "web/dist".to_owned()));
+    let dirs = AppDirs {
+        web: PathBuf::from(
+            std::env::var("PASAGO_WEB_DIR").unwrap_or_else(|_| "web/dist".to_owned()),
+        ),
+        tiles: PathBuf::from(
+            std::env::var("PASAGO_TILES_DIR").unwrap_or_else(|_| "tiles".to_owned()),
+        ),
+    };
+    let store = open_store()?;
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("listening on {address}");
-    axum::serve(listener, app(&web_dir)).await?;
+    axum::serve(listener, app(Arc::new(Mutex::new(store)), &dirs)).await?;
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{body::Body, http::Request};
-    use tower::ServiceExt;
-
-    fn temp_web_dir(index: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("pasago-web-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("index.html"), index).unwrap();
-        dir
-    }
-
-    #[tokio::test]
-    async fn serves_the_built_page_at_the_root() {
-        let dir = temp_web_dir("<h1>fictional page</h1>");
-        let response = app(&dir)
-            .oneshot(Request::get("/").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 200);
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-            .await
-            .unwrap();
-        assert_eq!(&body[..], b"<h1>fictional page</h1>");
-    }
-
-    #[tokio::test]
-    async fn health_check_answers_ok() {
-        let response = app(std::path::Path::new("does-not-exist"))
-            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 200);
-    }
 }

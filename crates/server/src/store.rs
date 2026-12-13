@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use domain::Coord;
+use domain::{Coord, PieceStatus};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 const SCHEMA: &str = "
@@ -30,6 +30,10 @@ CREATE TABLE IF NOT EXISTS piece (
     length_m REAL NOT NULL,
     geometry TEXT NOT NULL,
     UNIQUE (version_id, osm_way_id, idx)
+);
+CREATE TABLE IF NOT EXISTS piece_status (
+    piece_id INTEGER PRIMARY KEY REFERENCES piece(id),
+    status TEXT NOT NULL
 );
 ";
 
@@ -188,6 +192,74 @@ impl Store {
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Sets the status of one piece of a version. Pieces without a stored
+    /// status are Open.
+    ///
+    /// # Errors
+    /// On database errors or if the piece does not exist in this version.
+    pub fn set_piece_status(
+        &mut self,
+        version_id: i64,
+        osm_way_id: i64,
+        index: i64,
+        status: PieceStatus,
+    ) -> Result<(), StoreError> {
+        let piece_id: i64 = self.conn.query_row(
+            "SELECT id FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 AND idx = ?3",
+            params![version_id, osm_way_id, index],
+            |r| r.get(0),
+        )?;
+        self.conn.execute(
+            "INSERT INTO piece_status (piece_id, status) VALUES (?1, ?2)
+             ON CONFLICT(piece_id) DO UPDATE SET status = excluded.status",
+            params![piece_id, status.as_str()],
+        )?;
+        Ok(())
+    }
+
+    /// The pieces of a version with their status, ordered like [`Store::pieces`].
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn pieces_with_status(
+        &self,
+        version_id: i64,
+    ) -> Result<Vec<(StoredPiece, PieceStatus)>, StoreError> {
+        let mut q = self.conn.prepare(
+            "SELECT p.osm_way_id, p.street_name, p.idx, p.length_m, p.geometry, s.status
+             FROM piece p LEFT JOIN piece_status s ON s.piece_id = p.id
+             WHERE p.version_id = ?1 ORDER BY p.osm_way_id, p.idx",
+        )?;
+        let rows = q.query_map([version_id], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
+        })?;
+        let mut pieces = Vec::new();
+        for row in rows {
+            let (osm_way_id, street_name, index, length_m, geometry, status) = row?;
+            pieces.push((
+                NewPiece {
+                    osm_way_id,
+                    street_name,
+                    index,
+                    length_m,
+                    geometry: decode_geometry(&geometry)?,
+                },
+                status
+                    .as_deref()
+                    .and_then(PieceStatus::parse)
+                    .unwrap_or(PieceStatus::Open),
+            ));
+        }
+        Ok(pieces)
     }
 
     /// The pieces of a version, ordered by street (way id) and position.

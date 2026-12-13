@@ -11,9 +11,10 @@ export default defineConfig({
   },
   // The server serves the built page (run `pnpm build:web` first).
   webServer: {
-    command: "cargo run -p server",
+    // The demo feature is compiled in for tests only (PRD FR-43).
+    command: "cargo run -p server --features demo",
     cwd: "..",
-    env: { PASAGO_ADDRESS: address, PASAGO_WEB_DIR: "web/dist" },
+    env: { PASAGO_ADDRESS: address, PASAGO_WEB_DIR: "web/dist", PASAGO_TILES_DIR: "tiles", PASAGO_DEMO: "1" },
     url: `http://${address}/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

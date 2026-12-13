@@ -44,8 +44,11 @@ corepack enable          # once; use --install-directory <dir> if /usr/bin is no
 pnpm install
 pnpm build:web           # builds the WASM bridge and the Svelte page into web/dist
 cargo run -p server      # serves web/dist (PASAGO_WEB_DIR) on http://127.0.0.1:3000
+PASAGO_DEMO=1 cargo run -p server --features demo   # same, with the fictional municipality Musterhausen on the map
 pnpm dev:web             # alternative: Vite dev server with hot reload (needs the server for /health)
 ```
+
+The base map comes from our own PMTiles file; see [docs/base-map.md](docs/base-map.md).
 
 End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 4173 and need a built page:
 

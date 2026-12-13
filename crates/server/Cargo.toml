@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[features]
+# Fictional demo municipality; not part of production builds (PRD FR-43).
+demo = []
+
 [dependencies]
 axum = "0.8"
 domain.workspace = true
