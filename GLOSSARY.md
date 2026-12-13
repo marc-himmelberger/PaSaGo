@@ -151,6 +151,21 @@ _Avoid_: Score, completion rate
 
 ### Driving
 
+**Snapping** (Einrasten):
+Assigning a position to the nearest point on a piece of the street network, if that point is within the snapping distance. A position with no piece within the snapping distance is not snapped and marks nothing.
+_Avoid_: Map matching, rounding
+
+**Snapping Distance** (Einrastdistanz):
+The one tunable maximum distance between a position and a piece for snapping (normal GPS error).
+
+**Implausible Position** (unplausible Position):
+A position that cannot be reached from the previous plausible position at the maximum plausible speed (60 km/h), measured along the street network, not in a straight line. It is ignored.
+_Avoid_: Outlier, bad fix
+
+**Driven Share** (gefahrener Anteil):
+The part of a piece's length that a vehicle has measurably driven in one run. At least 50 % marks the piece.
+_Avoid_: Coverage, progress (progress is a different term)
+
 **Run** (Fahrt):
 One drive of a vehicle between Start and Stop, in either Collect or Control mode.
 _Avoid_: Trip, session
