@@ -16,12 +16,75 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
+use crate::{PieceStatus, Side};
+
 /// At most this many vehicles per collection (PRD FR-12).
 pub const MAX_VEHICLES: usize = 8;
 /// Longest team name, in characters.
 pub const TEAM_NAME_MAX_CHARS: usize = 40;
 /// Longest operation id, in characters.
 pub const OPERATION_ID_MAX_CHARS: usize = 64;
+/// Most pieces one marking operation may name (a long street section, a few streets in a row).
+pub const MAX_MARK_PIECES: usize = 500;
+
+/// A piece of the collection's street data version: OSM way and index within the way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PieceRef {
+    pub way: i64,
+    pub index: i64,
+}
+
+/// What an operation marks: a whole piece (`side` absent) or one half of a border piece.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PieceTarget {
+    pub way: i64,
+    pub index: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+}
+
+impl PieceTarget {
+    #[must_use]
+    pub fn piece(self) -> PieceRef {
+        PieceRef {
+            way: self.way,
+            index: self.index,
+        }
+    }
+}
+
+/// The status of both halves of a piece. A piece without halves has the same status on both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct HalfStatuses {
+    pub left: PieceStatus,
+    pub right: PieceStatus,
+}
+
+impl HalfStatuses {
+    pub const OPEN: Self = Self {
+        left: PieceStatus::Open,
+        right: PieceStatus::Open,
+    };
+
+    fn side(&mut self, side: Side) -> &mut PieceStatus {
+        match side {
+            Side::Left => &mut self.left,
+            Side::Right => &mut self.right,
+        }
+    }
+}
+
+/// One status change an operation caused: the data for history and undo (PRD FR-39, #18).
+/// `side` absent means both halves (the whole piece) changed from the same status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusChange {
+    pub way: i64,
+    pub index: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+    pub before: PieceStatus,
+    pub after: PieceStatus,
+}
 
 /// One of the 8 funny vehicle icons; unique per collection. The web page maps them to pictures.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -68,6 +131,10 @@ pub enum OperationKind {
     /// Informational only: it never blocks anyone. The server checks that the area
     /// belongs to the collection.
     ClaimArea { area_id: i64 },
+    /// Marks pieces (or halves) as Collected, by hand (PRD FR-24) or later by GPS. Only
+    /// Open pieces change: Collected wins over Open and a piece never goes back (FR-39).
+    /// The server checks that the pieces belong to the collection.
+    MarkCollected { pieces: Vec<PieceTarget> },
 }
 
 /// An operation as a client sends it: a unique id and what to do.
@@ -125,6 +192,14 @@ pub enum Rejection {
     NoVehicle,
     /// The area is not part of the collection (checked by the server).
     UnknownArea,
+    /// A marking names no piece.
+    NoPieces,
+    /// A marking names more than [`MAX_MARK_PIECES`] pieces.
+    TooManyPieces,
+    /// A piece is not part of the collection (checked by the server).
+    UnknownPiece,
+    /// A half is named for a piece without halves (checked by the server).
+    InvalidHalf,
 }
 
 /// What [`State::apply`] did.
@@ -155,8 +230,27 @@ pub struct State {
     pub last_seq: u64,
     /// The area each vehicle has claimed (vehicle id to area id); several vehicles may claim one area.
     pub claims: BTreeMap<String, i64>,
+    /// The status of every piece that is not Open everywhere (derived from the markings in the log).
+    #[serde(serialize_with = "serialize_pieces")]
+    pub pieces: BTreeMap<PieceRef, HalfStatuses>,
+    /// What each marking operation changed, by operation id (before and after, for undo).
+    #[serde(skip)]
+    pub changes: BTreeMap<String, Vec<StatusChange>>,
     #[serde(skip)]
     applied: BTreeSet<String>,
+}
+
+/// JSON objects need text keys: `"way:index"`.
+fn serialize_pieces<S: serde::Serializer>(
+    pieces: &BTreeMap<PieceRef, HalfStatuses>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut map = serializer.serialize_map(Some(pieces.len()))?;
+    for (piece, statuses) in pieces {
+        map.serialize_entry(&format!("{}:{}", piece.way, piece.index), statuses)?;
+    }
+    map.end()
 }
 
 impl State {
@@ -197,6 +291,7 @@ impl State {
                 Ok(())
             }
             OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
+            OperationKind::MarkCollected { pieces } => self.mark_collected(&operation.id, pieces),
         };
         match result {
             Ok(()) => {
@@ -273,6 +368,58 @@ impl State {
             .clone();
         self.claims.insert(vehicle, area_id);
         Ok(())
+    }
+
+    fn mark_collected(&mut self, id: &str, targets: &[PieceTarget]) -> Result<(), Rejection> {
+        if targets.is_empty() {
+            return Err(Rejection::NoPieces);
+        }
+        if targets.len() > MAX_MARK_PIECES {
+            return Err(Rejection::TooManyPieces);
+        }
+        let mut changes = Vec::new();
+        for target in targets {
+            let sides = target
+                .side
+                .map_or(vec![Side::Left, Side::Right], |side| vec![side]);
+            let mut statuses = self
+                .pieces
+                .get(&target.piece())
+                .copied()
+                .unwrap_or(HalfStatuses::OPEN);
+            let changed: Vec<Side> = sides
+                .into_iter()
+                .filter(|side| *statuses.side(*side) == PieceStatus::Open)
+                .collect();
+            for side in &changed {
+                *statuses.side(*side) = PieceStatus::Collected;
+            }
+            if changed.is_empty() {
+                continue;
+            }
+            self.pieces.insert(target.piece(), statuses);
+            // Both halves of a whole piece go from Open to Collected: one change.
+            let side = if changed.len() == 2 {
+                None
+            } else {
+                changed.first().copied()
+            };
+            changes.push(StatusChange {
+                way: target.way,
+                index: target.index,
+                side,
+                before: PieceStatus::Open,
+                after: PieceStatus::Collected,
+            });
+        }
+        self.changes.insert(id.to_owned(), changes);
+        Ok(())
+    }
+
+    /// What the operation with this id changed (empty if it changed nothing or is unknown).
+    #[must_use]
+    pub fn changes_of(&self, operation_id: &str) -> &[StatusChange] {
+        self.changes.get(operation_id).map_or(&[], Vec::as_slice)
     }
 
     fn leave(&mut self, author: i64) {
@@ -455,6 +602,129 @@ mod tests {
         s.apply(&create("a", 1, "A", VehicleIcon::Duck));
         s.apply(&claim("c", 1, 7));
         assert_eq!(s.apply(&claim("c", 1, 7)), Outcome::Duplicate);
+    }
+
+    fn mark(id: &str, author: i64, pieces: &[(i64, i64, Option<Side>)]) -> Operation {
+        op(
+            id,
+            author,
+            OperationKind::MarkCollected {
+                pieces: pieces
+                    .iter()
+                    .map(|&(way, index, side)| PieceTarget { way, index, side })
+                    .collect(),
+            },
+        )
+    }
+
+    fn status_of(s: &State, way: i64, index: i64) -> (PieceStatus, PieceStatus) {
+        s.pieces
+            .get(&PieceRef { way, index })
+            .map_or((PieceStatus::Open, PieceStatus::Open), |h| {
+                (h.left, h.right)
+            })
+    }
+
+    #[test]
+    fn marking_sets_open_pieces_to_collected_and_records_before_and_after() {
+        let mut s = State::default();
+        assert_eq!(
+            s.apply(&mark("m", 1, &[(10, 0, None), (10, 1, None)])),
+            Outcome::Applied
+        );
+        assert_eq!(
+            status_of(&s, 10, 1),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!(status_of(&s, 10, 2).0, PieceStatus::Open);
+        let change = |index| StatusChange {
+            way: 10,
+            index,
+            side: None,
+            before: PieceStatus::Open,
+            after: PieceStatus::Collected,
+        };
+        assert_eq!(s.changes_of("m"), [change(0), change(1)]);
+    }
+
+    #[test]
+    fn marking_twice_has_the_effect_of_once_and_collected_is_never_lowered() {
+        let mut s = State::default();
+        s.apply(&mark("m1", 1, &[(10, 0, None)]));
+        let once = s.clone();
+        assert_eq!(
+            s.apply(&mark("m1", 1, &[(10, 0, None)])),
+            Outcome::Duplicate
+        );
+        assert_eq!(s, once);
+        // The same piece again under another id (another participant, concurrently): no change.
+        assert_eq!(
+            s.apply(&mark("m2", 2, &[(10, 0, None), (10, 1, None)])),
+            Outcome::Applied
+        );
+        assert_eq!(s.changes_of("m2").len(), 1);
+        assert_eq!(s.changes_of("m2")[0].index, 1);
+        // A controlled piece stays controlled.
+        s.pieces.insert(
+            PieceRef { way: 10, index: 5 },
+            HalfStatuses {
+                left: PieceStatus::Controlled,
+                right: PieceStatus::Controlled,
+            },
+        );
+        s.apply(&mark("m3", 1, &[(10, 5, None)]));
+        assert_eq!(status_of(&s, 10, 5).0, PieceStatus::Controlled);
+        assert!(s.changes_of("m3").is_empty());
+    }
+
+    #[test]
+    fn halves_are_marked_one_side_at_a_time() {
+        let mut s = State::default();
+        s.apply(&mark("m1", 1, &[(10, 0, Some(Side::Left))]));
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Collected, PieceStatus::Open)
+        );
+        assert_eq!(s.changes_of("m1")[0].side, Some(Side::Left));
+        // Marking the whole piece afterwards only changes what is still open.
+        s.apply(&mark("m2", 2, &[(10, 0, None)]));
+        assert_eq!(s.changes_of("m2")[0].side, Some(Side::Right));
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+    }
+
+    #[test]
+    fn marking_needs_pieces_but_not_too_many() {
+        let mut s = State::default();
+        assert_eq!(
+            s.apply(&mark("m", 1, &[])),
+            Outcome::Rejected(Rejection::NoPieces)
+        );
+        let many: Vec<_> = (0..=MAX_MARK_PIECES as i64).map(|i| (1, i, None)).collect();
+        assert_eq!(
+            s.apply(&mark("m", 1, &many)),
+            Outcome::Rejected(Rejection::TooManyPieces)
+        );
+        assert!(s.pieces.is_empty());
+    }
+
+    #[test]
+    fn marks_survive_a_rebuild_from_the_log_and_have_a_json_shape() {
+        let log: Vec<LogEntry> = [mark("m", 1, &[(10, 0, None), (11, 2, Some(Side::Right))])]
+            .into_iter()
+            .zip(1..)
+            .map(|(operation, seq)| LogEntry { seq, operation })
+            .collect();
+        let json = state_from_json(&serde_json::to_string(&log).unwrap()).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["pieces"]["10:0"]["left"], "collected");
+        assert_eq!(value["pieces"]["11:2"]["left"], "open");
+        assert_eq!(value["pieces"]["11:2"]["right"], "collected");
+        let op = r#"{"id":"x","type":"mark_collected","pieces":[{"way":1,"index":2},{"way":1,"index":3,"side":"left"}]}"#;
+        let parsed: NewOperation = serde_json::from_str(op).unwrap();
+        assert_eq!(serde_json::to_string(&parsed).unwrap(), op);
     }
 
     #[test]
