@@ -115,6 +115,7 @@ impl Api {
 
 struct Setup {
     api: Api,
+    store: Arc<Mutex<Store>>,
     token: String,
     anna: String,
     ben: String,
@@ -134,7 +135,7 @@ async fn setup() -> Setup {
         web: "does-not-exist".into(),
         tiles: "does-not-exist".into(),
     };
-    let api = Api(app(store, &dirs).nest("/api/admin", admin));
+    let api = Api(app(store.clone(), &dirs).nest("/api/admin", admin));
     let new = json!({"osm_relation_id": 424_242, "name": "Musterhausen"});
     api.call("POST", "/api/admin/municipalities", None, Some(new))
         .await;
@@ -207,6 +208,7 @@ async fn setup() -> Setup {
     let areas = (a[0]["id"].as_i64().unwrap(), a[1]["id"].as_i64().unwrap());
     Setup {
         api,
+        store,
         token,
         anna: sessions[0].clone(),
         ben: sessions[1].clone(),
@@ -385,4 +387,22 @@ async fn the_log_records_the_author_and_the_changes_for_undo() {
     let changes = state.changes_of("m");
     assert_eq!(changes.len(), 1);
     assert_eq!((changes[0].way, changes[0].index), (1001, 4));
+}
+
+#[tokio::test]
+async fn a_closed_collection_refuses_marking_and_stays_unchanged() {
+    let s = setup().await;
+    let one = json!([{"way": 1001, "index": 0}]);
+    let (status, _) = s.api.mark(&s.token, &s.anna, "a", one.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let before = s.api.progress(&s.token, &s.anna).await;
+    // Years after the day of the collection it is closed.
+    s.store
+        .lock()
+        .unwrap()
+        .set_clock(Arc::new(domain::closing::FixedClock(2_000_000_000)));
+    let two = json!([{"way": 1001, "index": 1}]);
+    let (status, _) = s.api.mark(&s.token, &s.anna, "b", two).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(s.api.progress(&s.token, &s.anna).await, before);
 }
