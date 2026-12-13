@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS piece_area (
 mod layout_import;
 mod markings;
 mod oplog;
-pub use layout_import::LayoutImportError;
+pub use layout_import::{ChangedPiece, ImportedLayout, LayoutImportError, LayoutReview};
 pub use markings::{EditOutcome, LayoutPiece};
 pub use oplog::AppendOutcome;
 

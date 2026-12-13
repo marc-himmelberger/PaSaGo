@@ -323,3 +323,156 @@ async fn export_and_import_need_the_admin_password() {
     let (status, _) = api.call("GET", "/layouts/99/export", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+/// A layout on version 1 of the demo municipality that covers all its streets,
+/// with border halves on Kurzgasse (renamed in version 2) and a marking on
+/// Mittelweg (removed in version 2).
+async fn layout_on_version_1(api: &Api) -> i64 {
+    let (_, layout) = api
+        .call(
+            "POST",
+            "/municipalities/1/layouts",
+            Some(json!({"name": "Alt", "version_id": 1})),
+        )
+        .await;
+    let id = layout["id"].as_i64().unwrap();
+    let mut areas = Vec::new();
+    for (name, polygon) in [
+        ("West", rect(7.9998, 8.0006)),
+        ("Ost", rect(8.0006, 8.0040)),
+    ] {
+        let (_, area) = api
+            .call(
+                "POST",
+                &format!("/layouts/{id}/areas"),
+                Some(json!({"name": name, "polygon": polygon})),
+            )
+            .await;
+        areas.push(area["id"].as_i64().unwrap());
+    }
+    api.call(
+        "PUT",
+        &format!("/layouts/{id}/pieces/1002/0/halves"),
+        Some(json!({"left": areas[0], "right": areas[1]})),
+    )
+    .await;
+    api.call(
+        "PUT",
+        &format!("/layouts/{id}/streets/1003/marking"),
+        Some(json!({"marking": "no_entrances"})),
+    )
+    .await;
+    id
+}
+
+fn changed(review: &Value) -> Vec<(i64, i64)> {
+    let mut listed: Vec<(i64, i64)> = review["changed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["way"].as_i64().unwrap(), p["index"].as_i64().unwrap()))
+        .collect();
+    listed.sort_unstable();
+    listed
+}
+
+#[tokio::test]
+async fn importing_an_older_export_on_a_newer_version_lists_the_changed_pieces() {
+    let api = api(&[V1, V2]).await;
+    let original = layout_on_version_1(&api).await;
+    let doc = export(&api, original).await;
+    let before = api.call("GET", &format!("/layouts/{original}"), None).await;
+    let (_, collections_before) = api.call("GET", "/collections", None).await;
+
+    let (status, created) = api
+        .call(
+            "POST",
+            "/municipalities/1/layouts/import?version=2",
+            Some(doc.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["version"]["number"], 2);
+
+    // Only the renamed street and the removed street changed. Hauptstrasse was
+    // split into two ways in version 2, but its pieces have the same geometry.
+    let review = &created["review"];
+    assert_eq!(review["from_version"], 1);
+    assert_eq!(review["to_version"], 2);
+    assert_eq!(
+        changed(review),
+        vec![(1002, 0), (1003, 0), (1003, 1), (1003, 2)]
+    );
+    let entries = review["changed"].as_array().unwrap();
+    let kurzgasse = entries.iter().find(|p| p["way"] == 1002).unwrap();
+    assert_eq!(kurzgasse["street"], "Kurzgasse");
+    assert_eq!(kurzgasse["areas"], json!(["West", "Ost"]));
+    let mittelweg = entries.iter().find(|p| p["way"] == 1003).unwrap();
+    assert_eq!(mittelweg["marking"], "no_entrances");
+
+    // Unchanged pieces keep their assignment on the new version's pieces.
+    let copy = created["id"].as_i64().unwrap();
+    let new_doc = export(&api, copy).await;
+    assert_eq!(new_doc["street_data_version"], 2);
+    let pieces = new_doc["pieces"].as_array().unwrap();
+    let has_area = |way: i64, index: i64| {
+        pieces
+            .iter()
+            .any(|p| p["way"] == way && p["index"] == index && p.get("area").is_some())
+    };
+    assert!(has_area(1001, 5) && has_area(2001, 0) && has_area(2001, 3) && has_area(1004, 0));
+    assert!(pieces.iter().all(|p| p["way"] != 1002 && p["way"] != 1003));
+
+    // Existing layouts, their export and collections are unchanged.
+    assert_eq!(export(&api, original).await, doc);
+    let after = api.call("GET", &format!("/layouts/{original}"), None).await;
+    assert_eq!(after, before);
+    let (_, collections_after) = api.call("GET", "/collections", None).await;
+    assert_eq!(collections_after, collections_before);
+}
+
+#[tokio::test]
+async fn an_export_without_geometry_is_compared_with_the_stored_older_version() {
+    let api = api(&[V1, V2]).await;
+    let original = layout_on_version_1(&api).await;
+    let mut doc = export(&api, original).await;
+    for piece in doc["pieces"].as_array_mut().unwrap() {
+        piece.as_object_mut().unwrap().remove("geometry");
+    }
+    let (status, created) = api
+        .call(
+            "POST",
+            "/municipalities/1/layouts/import?version=2",
+            Some(doc),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        changed(&created["review"]),
+        vec![(1002, 0), (1003, 0), (1003, 1), (1003, 2)]
+    );
+}
+
+#[tokio::test]
+async fn an_import_on_the_same_version_has_nothing_to_review_and_an_unknown_version_is_rejected() {
+    let api = api(&[V1, V2]).await;
+    let original = layout_on_version_1(&api).await;
+    let doc = export(&api, original).await;
+    let (status, created) = api
+        .call(
+            "POST",
+            "/municipalities/1/layouts/import?version=1",
+            Some(doc.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(created["review"]["changed"], json!([]));
+    let (status, _) = api
+        .call(
+            "POST",
+            "/municipalities/1/layouts/import?version=9",
+            Some(doc),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}

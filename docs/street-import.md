@@ -21,7 +21,7 @@ Every run stores a new street data version (1, 2, 3, ...) of the municipality; e
 ## Decisions
 
 - A municipality is identified by the id of its OSM boundary relation (`admin_level=8` in Switzerland). The Overpass area id is `3600000000 + relation id`. Selecting by relation id avoids ambiguity of names.
-- The unit of import is the OSM way. A piece is identified within a version by `(osm_way_id, index)`. This is not stable across versions (ways get split or renumbered), so the review of changed pieces on layout import (FR-1a) must compare geometry, not ids.
+- The unit of import is the OSM way. A piece is identified within a version by `(osm_way_id, index)`. This is not stable across versions (ways get split or renumbered), so the review of changed pieces on layout import (FR-1a) compares street name and geometry, not ids (`domain::match_pieces`, see `docs/layout-export.md`).
 - Tolerance: ways without name are kept (name is `NULL`); ways with fewer than two distinct points are dropped; repeated points are ignored; a source without any usable street, an unparsable answer or an Overpass `remark` (timeout, runtime error) fails the import instead of creating an empty version.
 - Not done here: **street sections** (street between two intersections, glossary) are not modelled; an OSM way can span several. Needed for manual ticking (M5), where the intersection splitting has to be done (nodes shared by several ways).
 - Not done here: restricting pieces to the municipality boundary. The query uses the boundary area, so ways crossing the border are included whole.

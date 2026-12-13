@@ -34,7 +34,8 @@ The document contains no personal data: only names the Platform Admin gave to th
 | `areas[].id` | Identifier inside this document (1, 2, 3, ...); not the database id. |
 | `areas[].name`, `areas[].polygon` | Name and ring of `[lon, lat]` points in WGS 84 (open or closed ring, at least 3 points). |
 | `pieces[]` | Only pieces that have an area, halves or a marking; every other piece of the version is unassigned and unmarked. A piece is identified by `way` (OSM way id of its street) and `index` (position of the piece within the street, from 0); each piece appears at most once. |
-| `pieces[].street`, `length_m` | Informational (street name, length in metres); ignored on import. |
+| `pieces[].street`, `length_m` | Street name and length in metres. `street` is also used to find the piece again on a newer street data version; `length_m` is informational. |
+| `pieces[].geometry` | Optional. Points `[lon, lat]` of the piece. Lets an import onto a newer street data version find the piece again (see below). Without it, the importer can only compare if its database still has the version the export was drawn on. |
 | `pieces[].area` | Id of the area the whole piece belongs to. Mutually exclusive with `halves`. |
 | `pieces[].halves` | `left` and `right`: area ids (or `null`) of the two halves of a border piece. Left and right refer to the direction of the piece's geometry, which is the order of its points in the street data. |
 | `pieces[].marking` | `no_entrances`, `not_relevant` or `not_drivable`. A marked piece is Excluded in this layout. Independent of `area`/`halves`. |
@@ -44,12 +45,25 @@ Unknown extra fields are ignored by the importer, so later versions may add fiel
 ## API (admin password required)
 
 - `GET /api/admin/layouts/{id}/export`: the document, served as a download (`gebietsaufteilung.json`).
-- `POST /api/admin/municipalities/{id}/layouts/import`: body is the document; responds `201` with the new layout. `400` if the document is invalid or does not fit the municipality; then nothing is stored.
+- `POST /api/admin/municipalities/{id}/layouts/import[?version=<number>]`: body is the document; responds `201` with the new layout (as `GET /layouts/{id}`) plus `review` (see below). `version` is the number of the street data version to create the layout on; default is the version the export was drawn on. `400` if the document is invalid or does not fit the municipality; then nothing is stored.
 
 ## Import rules
 
-- The municipality's `osm_relation_id` must equal the export's. A layout is imported onto the street data version with number `street_data_version`; if the municipality has no such version the import is rejected (a layout is never silently moved to another version, ADR 0005). Reviewing changed pieces when importing across versions is a later step (PRD FR-1a).
+- The municipality's `osm_relation_id` must equal the export's. A layout is imported onto the street data version with number `street_data_version`; if the municipality has no such version the import is rejected. A layout is never silently moved to another version (ADR 0005): only if the caller asks for another version (`?version=`; the admin page always asks for the latest) the layout is created there, see the next section.
 - Every piece reference must exist in that version, area ids must be unique and referenced areas must exist, polygons must be valid, markings known, and no piece may appear twice. Otherwise the whole import is rejected.
 - The new layout gets the exported name; it is a separate layout and independent of the original.
 
 Code: `crates/server/src/layout_format.rs` (format types and `export_layout`), `crates/server/src/store/layout_import.rs` (`Store::import_layout`), `crates/server/src/admin/layout_transfer.rs` (routes). Web: export and import controls in `web/src/Layouts.svelte`. Tests: `crates/server/tests/layout_export.rs` (round trip on the demo municipality), `e2e/tests/layout-transfer.spec.ts`.
+
+## Import onto a newer street data version (PRD FR-1a)
+
+Piece ids `(way, index)` are not stable across street data versions (ways are split or renumbered), so a piece of the export is found again by comparing street name and geometry (`domain::match_pieces`): same street name, same length and same shape within 1 m, in either direction. Assignments, halves (swapped if the new piece runs the other way round) and markings of found pieces carry over to the new version's pieces.
+
+A piece without counterpart is a **changed piece**: the street was renamed, moved, resized or removed. It is not assigned in the new layout. The response lists them in `review`:
+
+```json
+{ "from_version": 1, "to_version": 2,
+  "changed": [{ "way": 1002, "index": 0, "street": "Kurzgasse", "length_m": 18.0, "areas": ["West", "Ost"], "marking": null }] }
+```
+
+`areas` are the names of the areas the piece or its halves belonged to in the export. The review is only returned by the import; it is not stored. New streets in the newer version are not listed (the export does not say which pieces were unassigned on purpose), they are simply unassigned. Existing layouts, versions and collections are not changed. Code: `Store::import_layout_reviewed` (`import_layout` is the same-version shortcut). The e2e test `e2e/tests/layout-review.spec.ts` uses the fake Overpass API, which serves version 2 of the demo streets from the second import of a municipality on.

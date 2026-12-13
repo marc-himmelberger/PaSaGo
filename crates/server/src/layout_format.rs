@@ -57,6 +57,10 @@ pub struct PieceExport {
     /// Informational: length in metres.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length_m: Option<f64>,
+    /// Points `[lon, lat]` of the piece. Lets an import onto a newer street
+    /// data version find the piece again (PRD FR-1a); optional on import.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub geometry: Option<Vec<[f64; 2]>>,
     /// Area id of a piece assigned as a whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub area: Option<i64>,
@@ -117,6 +121,7 @@ pub fn export_layout(store: &Store, layout_id: i64) -> Result<Option<LayoutExpor
                 index: p.piece.index,
                 street: p.piece.street_name,
                 length_m: Some(p.piece.length_m),
+                geometry: Some(p.piece.geometry.iter().map(|c| [c.lon, c.lat]).collect()),
                 area,
                 halves,
                 marking: p.marking.map(|m: Marking| m.as_str().to_owned()),

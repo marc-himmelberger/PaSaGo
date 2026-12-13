@@ -1,12 +1,19 @@
-//! Import of an exported area layout (PRD FR-10a): always adds a new layout.
+//! Import of an exported area layout (PRD FR-10a, FR-1a): always adds a new
+//! layout, on the version the export was drawn on or on a newer one.
+//!
+//! Piece ids `(osm_way_id, index)` are not stable across street data versions,
+//! so across versions the pieces are matched by street name and geometry
+//! (`domain::match_pieces`). Pieces without counterpart are the changed pieces:
+//! they are reported for review and not assigned in the new layout.
 
 use std::collections::{HashMap, HashSet};
 
-use domain::{Coord, Marking, Side, is_valid_polygon};
+use domain::{Coord, Marking, PieceShape, Side, is_valid_polygon, match_pieces};
 use rusqlite::{OptionalExtension, params};
+use serde::Serialize;
 
-use super::{AreaLayout, Store, StoreError, encode_geometry};
-use crate::layout_format::{FORMAT, FORMAT_VERSION, LayoutExport};
+use super::{AreaLayout, Store, StoreError, decode_geometry, encode_geometry};
+use crate::layout_format::{FORMAT, FORMAT_VERSION, LayoutExport, PieceExport};
 
 /// Why an export cannot be imported into a municipality.
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +43,38 @@ fn rejected<T>(reason: impl Into<String>) -> Result<T, LayoutImportError> {
     Err(LayoutImportError::Rejected(reason.into()))
 }
 
+/// A piece of an export that has no counterpart on the street data version
+/// the export was imported onto (glossary: Changed Piece). It is not assigned
+/// in the new layout; the admin reviews it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChangedPiece {
+    /// Way id and index of the piece in the version the export was drawn on.
+    pub way: i64,
+    pub index: i64,
+    pub street: Option<String>,
+    pub length_m: Option<f64>,
+    /// Names of the areas the piece (or its halves) belonged to in the export.
+    pub areas: Vec<String>,
+    pub marking: Option<String>,
+}
+
+/// What the admin reviews after an import (PRD FR-1a).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LayoutReview {
+    /// Street data version the export was drawn on.
+    pub from_version: i64,
+    /// Street data version of the new layout.
+    pub to_version: i64,
+    pub changed: Vec<ChangedPiece>,
+}
+
+/// The new layout and the review of its changed pieces.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImportedLayout {
+    pub layout: AreaLayout,
+    pub review: LayoutReview,
+}
+
 impl Store {
     /// Adds a new layout from an export, on the street data version with the
     /// number the export was drawn on. All or nothing; existing layouts are
@@ -50,6 +89,26 @@ impl Store {
         municipality_id: i64,
         doc: &LayoutExport,
     ) -> Result<AreaLayout, LayoutImportError> {
+        Ok(self
+            .import_layout_reviewed(municipality_id, doc, None)?
+            .layout)
+    }
+
+    /// Like [`Store::import_layout`], but onto the version with number
+    /// `target_version` (default: the one the export was drawn on). If that is
+    /// another version, the pieces are matched by street name and geometry;
+    /// pieces of the export without counterpart are listed as changed and left
+    /// unassigned. Existing versions, layouts and collections are not touched.
+    ///
+    /// # Errors
+    /// [`LayoutImportError::Rejected`] if the export is invalid, belongs to
+    /// another municipality, or a version does not exist; then nothing is stored.
+    pub fn import_layout_reviewed(
+        &mut self,
+        municipality_id: i64,
+        doc: &LayoutExport,
+        target_version: Option<i64>,
+    ) -> Result<ImportedLayout, LayoutImportError> {
         let Some(municipality) = self.municipality(municipality_id)? else {
             return Err(LayoutImportError::NoSuchMunicipality);
         };
@@ -62,14 +121,11 @@ impl Store {
         if doc.municipality.osm_relation_id != municipality.osm_relation_id {
             return rejected("the export belongs to another municipality");
         }
-        let Some(version) = self
-            .versions(municipality_id)?
-            .into_iter()
-            .find(|v| v.number == doc.street_data_version)
-        else {
+        let target_number = target_version.unwrap_or(doc.street_data_version);
+        let versions = self.versions(municipality_id)?;
+        let Some(version) = versions.iter().find(|v| v.number == target_number) else {
             return rejected(format!(
-                "the municipality has no street data version {}",
-                doc.street_data_version
+                "the municipality has no street data version {target_number}"
             ));
         };
         let polygons = doc
@@ -91,6 +147,21 @@ impl Store {
         if !doc.areas.iter().all(|a| ids.insert(a.id)) {
             return rejected("area ids are not unique");
         }
+        let mut seen = HashSet::new();
+        for p in &doc.pieces {
+            if !seen.insert((p.way, p.index)) {
+                return rejected(format!("piece {}/{} is listed twice", p.way, p.index));
+            }
+        }
+        let old_version_id = versions
+            .iter()
+            .find(|v| v.number == doc.street_data_version)
+            .map(|v| v.id);
+        let targets = if target_number == doc.street_data_version {
+            self.same_version_pieces(version.id, doc)?
+        } else {
+            self.matched_pieces(version.id, old_version_id, doc)?
+        };
 
         let tx = self.conn.transaction()?;
         tx.execute(
@@ -114,36 +185,45 @@ impl Store {
                 .map(Some)
                 .ok_or_else(|| LayoutImportError::Rejected(format!("unknown area {id}"))),
         };
-        let mut seen = HashSet::new();
-        for p in &doc.pieces {
-            if !seen.insert((p.way, p.index)) {
-                return rejected(format!("piece {}/{} is listed twice", p.way, p.index));
-            }
-            let piece_id: Option<i64> = tx
-                .query_row(
-                    "SELECT id FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 AND idx = ?3",
-                    params![version.id, p.way, p.index],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let Some(piece_id) = piece_id else {
-                return rejected(format!("unknown piece {}/{}", p.way, p.index));
-            };
+        let mut changed = Vec::new();
+        for (p, target) in doc.pieces.iter().zip(targets) {
             if p.area.is_some() && p.halves.is_some() {
                 return rejected(format!(
                     "piece {}/{} has an area and halves",
                     p.way, p.index
                 ));
             }
-            if let Some(area) = lookup(p.area)? {
+            let whole = lookup(p.area)?;
+            let halves = match &p.halves {
+                Some(h) => Some((lookup(h.left)?, lookup(h.right)?)),
+                None => None,
+            };
+            let marking = match &p.marking {
+                Some(name) => match Marking::parse(name) {
+                    Some(m) => Some(m),
+                    None => return rejected(format!("unknown marking {name}")),
+                },
+                None => None,
+            };
+            let Some((piece_id, reversed)) = target else {
+                changed.push(changed_piece(doc, p));
+                continue;
+            };
+            if let Some(area) = whole {
                 tx.execute(
                     "INSERT INTO piece_area (layout_id, piece_id, area_id) VALUES (?1, ?2, ?3)",
                     params![layout_id, piece_id, area],
                 )?;
             }
-            if let Some(halves) = &p.halves {
-                for (side, area) in [(Side::Left, halves.left), (Side::Right, halves.right)] {
-                    if let Some(area) = lookup(area)? {
+            if let Some((left, right)) = halves {
+                // A piece that runs the other way round has its halves swapped.
+                let (left, right) = if reversed {
+                    (right, left)
+                } else {
+                    (left, right)
+                };
+                for (side, area) in [(Side::Left, left), (Side::Right, right)] {
+                    if let Some(area) = area {
                         tx.execute(
                             "INSERT INTO piece_half (layout_id, piece_id, side, area_id)
                              VALUES (?1, ?2, ?3, ?4)",
@@ -152,10 +232,7 @@ impl Store {
                     }
                 }
             }
-            if let Some(name) = &p.marking {
-                let Some(marking) = Marking::parse(name) else {
-                    return rejected(format!("unknown marking {name}"));
-                };
+            if let Some(marking) = marking {
                 tx.execute(
                     "INSERT INTO piece_marking (layout_id, piece_id, marking) VALUES (?1, ?2, ?3)",
                     params![layout_id, piece_id, marking.as_str()],
@@ -163,12 +240,153 @@ impl Store {
             }
         }
         tx.commit()?;
-        Ok(AreaLayout {
-            id: layout_id,
-            municipality_id,
-            version_id: version.id,
-            version_number: version.number,
-            name: doc.name.clone(),
+        Ok(ImportedLayout {
+            layout: AreaLayout {
+                id: layout_id,
+                municipality_id,
+                version_id: version.id,
+                version_number: version.number,
+                name: doc.name.clone(),
+            },
+            review: LayoutReview {
+                from_version: doc.street_data_version,
+                to_version: version.number,
+                changed,
+            },
         })
+    }
+
+    /// The pieces of the export on the version it was drawn on, by id. An
+    /// unknown piece rejects the import.
+    fn same_version_pieces(
+        &self,
+        version_id: i64,
+        doc: &LayoutExport,
+    ) -> Result<Vec<Option<(i64, bool)>>, LayoutImportError> {
+        doc.pieces
+            .iter()
+            .map(|p| {
+                let id: Option<i64> = self
+                    .conn
+                    .query_row(
+                        "SELECT id FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 AND idx = ?3",
+                        params![version_id, p.way, p.index],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                match id {
+                    Some(id) => Ok(Some((id, false))),
+                    None => rejected(format!("unknown piece {}/{}", p.way, p.index)),
+                }
+            })
+            .collect()
+    }
+
+    /// The counterparts of the export's pieces on another version, found by
+    /// street name and geometry; `None` for changed pieces. The geometry comes
+    /// from the export or, for exports without it, from the version the export
+    /// was drawn on if this database has it.
+    fn matched_pieces(
+        &self,
+        version_id: i64,
+        old_version_id: Option<i64>,
+        doc: &LayoutExport,
+    ) -> Result<Vec<Option<(i64, bool)>>, LayoutImportError> {
+        let mut q = self.conn.prepare(
+            "SELECT id, street_name, geometry FROM piece WHERE version_id = ?1 ORDER BY id",
+        )?;
+        let rows = q.query_map([version_id], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut new_ids = Vec::new();
+        let mut new_shapes = Vec::new();
+        for row in rows {
+            let (id, street_name, geometry) = row?;
+            new_ids.push(id);
+            new_shapes.push(PieceShape {
+                street_name,
+                geometry: decode_geometry(&geometry)?,
+            });
+        }
+        let old_shapes = doc
+            .pieces
+            .iter()
+            .map(|p| self.old_shape(old_version_id, p))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(match_pieces(&old_shapes, &new_shapes)
+            .into_iter()
+            .map(|m| m.map(|m| (new_ids[m.index], m.reversed)))
+            .collect())
+    }
+
+    fn old_shape(
+        &self,
+        old_version_id: Option<i64>,
+        p: &PieceExport,
+    ) -> Result<PieceShape, LayoutImportError> {
+        if let Some(points) = &p.geometry {
+            return Ok(PieceShape {
+                street_name: p.street.clone(),
+                geometry: points
+                    .iter()
+                    .map(|&[lon, lat]| Coord { lon, lat })
+                    .collect(),
+            });
+        }
+        let stored = match old_version_id {
+            Some(version_id) => self
+                .conn
+                .query_row(
+                    "SELECT street_name, geometry FROM piece
+                     WHERE version_id = ?1 AND osm_way_id = ?2 AND idx = ?3",
+                    params![version_id, p.way, p.index],
+                    |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()?,
+            None => None,
+        };
+        Ok(match stored {
+            Some((street_name, geometry)) => PieceShape {
+                street_name,
+                geometry: decode_geometry(&geometry)?,
+            },
+            // Nothing to compare: the piece cannot be found again.
+            None => PieceShape {
+                street_name: p.street.clone(),
+                geometry: Vec::new(),
+            },
+        })
+    }
+}
+
+fn changed_piece(doc: &LayoutExport, p: &PieceExport) -> ChangedPiece {
+    let name = |id: i64| {
+        doc.areas
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.name.clone())
+    };
+    let mut areas: Vec<String> = Vec::new();
+    let ids = p.area.into_iter().chain(
+        p.halves
+            .iter()
+            .flat_map(|h| [h.left, h.right].into_iter().flatten()),
+    );
+    for n in ids.filter_map(name) {
+        if !areas.contains(&n) {
+            areas.push(n);
+        }
+    }
+    ChangedPiece {
+        way: p.way,
+        index: p.index,
+        street: p.street.clone(),
+        length_m: p.length_m,
+        areas,
+        marking: p.marking.clone(),
     }
 }
