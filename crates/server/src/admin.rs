@@ -6,6 +6,8 @@
 //! setup functions (layouts, ...) must be added to this router so they are
 //! protected the same way.
 
+mod layouts;
+
 use std::sync::{Arc, Mutex};
 
 use axum::{
@@ -14,7 +16,7 @@ use axum::{
     http::{StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 
@@ -87,6 +89,25 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
     Router::new()
         .route("/municipalities", get(list).post(create))
         .route("/municipalities/{id}/import", post(start_import))
+        .route(
+            "/municipalities/{id}/layouts",
+            get(layouts::list).post(layouts::create),
+        )
+        .route(
+            "/layouts/{id}",
+            get(layouts::detail)
+                .patch(layouts::rename)
+                .delete(layouts::delete),
+        )
+        .route("/layouts/{id}/areas", post(layouts::create_area))
+        .route(
+            "/layouts/{id}/areas/{area_id}",
+            put(layouts::update_area).delete(layouts::delete_area),
+        )
+        .route(
+            "/layouts/{id}/pieces/{way}/{index}/area",
+            put(layouts::assign_piece),
+        )
         .layer(middleware::from_fn_with_state(config, require_password))
         .with_state(AdminState { store, source })
 }

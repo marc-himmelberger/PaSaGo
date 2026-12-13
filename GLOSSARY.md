@@ -38,6 +38,10 @@ _Avoid_: Segment, chunk
 One street side of a piece on a border street between two areas, belonging to one of them.
 _Avoid_: Side segment
 
+**Border Piece** (Grenzstück):
+A piece on or near the boundary between two areas, which the Platform Admin can assign individually to one area regardless of the polygons.
+_Avoid_: Edge piece, boundary segment
+
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
 _Avoid_: Depot, base, drop-off

@@ -108,6 +108,63 @@ pub fn divide_street(street: &[Coord]) -> Vec<Vec<Coord>> {
     pieces
 }
 
+/// Whether a ring of at least three distinct, finite points can be an area polygon.
+/// The ring may be open or closed.
+#[must_use]
+pub fn is_valid_polygon(ring: &[Coord]) -> bool {
+    if ring
+        .iter()
+        .any(|c| !c.lon.is_finite() || !c.lat.is_finite())
+    {
+        return false;
+    }
+    let mut distinct: Vec<Coord> = Vec::new();
+    for &c in ring {
+        if !distinct.contains(&c) {
+            distinct.push(c);
+        }
+    }
+    distinct.len() >= 3
+}
+
+/// The point halfway along a piece, measured along its geometry.
+#[must_use]
+pub fn piece_midpoint(piece: &[Coord]) -> Option<Coord> {
+    let first = *piece.first()?;
+    let half = polyline_length_m(piece) / 2.0;
+    let mut walked = 0.0;
+    for w in piece.windows(2) {
+        let d = distance_m(w[0], w[1]);
+        if d > 0.0 && walked + d >= half {
+            let t = (half - walked) / d;
+            return Some(Coord {
+                lon: w[0].lon + (w[1].lon - w[0].lon) * t,
+                lat: w[0].lat + (w[1].lat - w[0].lat) * t,
+            });
+        }
+        walked += d;
+    }
+    Some(first)
+}
+
+/// Whether a piece lies in an area polygon (PRD FR-3): its midpoint is inside.
+///
+/// A piece that crosses the polygon boundary belongs to the polygon only if
+/// more than half of it is inside (by the midpoint); the Platform Admin
+/// reassigns such border pieces individually. An invalid polygon contains nothing.
+#[must_use]
+pub fn piece_in_polygon(piece: &[Coord], polygon: &[Coord]) -> bool {
+    use geo::{Contains, LineString, Point, Polygon};
+    if !is_valid_polygon(polygon) {
+        return false;
+    }
+    let Some(mid) = piece_midpoint(piece) else {
+        return false;
+    };
+    let ring: LineString<f64> = polygon.iter().map(|c| (c.lon, c.lat)).collect();
+    Polygon::new(ring, vec![]).contains(&Point::new(mid.lon, mid.lat))
+}
+
 /// The status of a piece (glossary: Status).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PieceStatus {
@@ -221,6 +278,61 @@ mod tests {
         let mut street = straight_street(100.0);
         street.insert(1, north(0.0));
         assert_eq!(divide_street(&street).len(), 10);
+    }
+
+    fn square(west: f64, south: f64, east: f64, north: f64) -> Vec<Coord> {
+        [(west, south), (east, south), (east, north), (west, north)]
+            .map(|(lon, lat)| Coord { lon, lat })
+            .to_vec()
+    }
+
+    #[test]
+    fn a_piece_inside_a_polygon_belongs_to_it_and_one_outside_does_not() {
+        let piece = vec![north(10.0), north(20.0)];
+        let around = square(7.999, 46.999, 8.001, 47.001);
+        let elsewhere = square(8.01, 46.999, 8.02, 47.001);
+        assert!(piece_in_polygon(&piece, &around));
+        assert!(!piece_in_polygon(&piece, &elsewhere));
+    }
+
+    #[test]
+    fn a_piece_crossing_the_boundary_belongs_by_its_midpoint() {
+        // The boundary is at 12 m; the piece spans 10 to 30 m, midpoint 20 m.
+        let piece = vec![north(10.0), north(30.0)];
+        let south_part = square(7.999, 46.999, 8.001, 47.0 + 12.0 / 111_195.0);
+        let north_part = square(7.999, 47.0 + 12.0 / 111_195.0, 8.001, 47.01);
+        assert!(!piece_in_polygon(&piece, &south_part));
+        assert!(piece_in_polygon(&piece, &north_part));
+    }
+
+    #[test]
+    fn the_midpoint_follows_a_bent_piece() {
+        let corner = north(10.0);
+        let end = Coord {
+            lon: corner.lon + 10.0 / 75_900.0,
+            lat: corner.lat,
+        };
+        let mid = piece_midpoint(&[north(0.0), corner, end]).unwrap();
+        assert!((mid.lat - corner.lat).abs() < 1e-6);
+        assert!((mid.lon - corner.lon).abs() < 1e-6);
+    }
+
+    #[test]
+    fn degenerate_polygons_and_pieces_contain_nothing() {
+        let piece = vec![north(10.0), north(20.0)];
+        assert!(!piece_in_polygon(&piece, &[]));
+        assert!(!piece_in_polygon(&piece, &square(8.0, 47.0, 8.0, 47.0)));
+        assert!(!is_valid_polygon(&[north(0.0), north(1.0)]));
+        assert!(!is_valid_polygon(&[
+            north(0.0),
+            north(1.0),
+            Coord {
+                lon: f64::NAN,
+                lat: 47.0
+            }
+        ]));
+        assert!(!piece_in_polygon(&[], &square(7.0, 46.0, 9.0, 48.0)));
+        assert!(is_valid_polygon(&square(7.0, 46.0, 9.0, 48.0)));
     }
 
     fn total(lengths: &[f64]) -> f64 {

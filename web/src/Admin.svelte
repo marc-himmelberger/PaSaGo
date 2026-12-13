@@ -2,6 +2,7 @@
   // Platform Admin page (PRD FR-6), reachable at /#admin. All setup functions
   // go through /api/admin, which the server protects with the admin password.
   import { onMount } from "svelte";
+  import Layouts from "./Layouts.svelte";
 
   type Version = { id: number; number: number; piece_count: number };
   type Municipality = { id: number; osm_relation_id: number; name: string; versions: Version[] };
@@ -82,6 +83,7 @@
               <li data-testid="version">Strassendaten-Version {v.number}: {v.piece_count} Stücke</li>
             {/each}
           </ul>
+          <Layouts municipalityId={m.id} {api} hasVersion={m.versions.length > 0} />
         </li>
       {/each}
     </ul>
@@ -95,6 +97,6 @@
 </main>
 
 <style>
-  main { max-width: 40rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
+  main { max-width: 60rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
   label { margin-right: 0.5rem; }
 </style>

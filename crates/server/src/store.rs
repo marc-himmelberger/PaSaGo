@@ -35,6 +35,24 @@ CREATE TABLE IF NOT EXISTS piece_status (
     piece_id INTEGER PRIMARY KEY REFERENCES piece(id),
     status TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS area_layout (
+    id INTEGER PRIMARY KEY,
+    municipality_id INTEGER NOT NULL REFERENCES municipality(id),
+    version_id INTEGER NOT NULL REFERENCES street_data_version(id),
+    name TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS area (
+    id INTEGER PRIMARY KEY,
+    layout_id INTEGER NOT NULL REFERENCES area_layout(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    polygon TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS piece_area (
+    layout_id INTEGER NOT NULL REFERENCES area_layout(id) ON DELETE CASCADE,
+    piece_id INTEGER NOT NULL REFERENCES piece(id),
+    area_id INTEGER NOT NULL REFERENCES area(id) ON DELETE CASCADE,
+    PRIMARY KEY (layout_id, piece_id)
+);
 ";
 
 /// Storage error.
@@ -82,6 +100,34 @@ pub struct NewPiece {
 
 /// A stored piece.
 pub type StoredPiece = NewPiece;
+
+/// An area layout; it belongs to one street data version (ADR 0005).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AreaLayout {
+    pub id: i64,
+    pub municipality_id: i64,
+    pub version_id: i64,
+    pub version_number: i64,
+    pub name: String,
+}
+
+/// An area of a layout, defined by a polygon (a ring of points, open or closed).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Area {
+    pub id: i64,
+    pub layout_id: i64,
+    pub name: String,
+    pub polygon: Vec<Coord>,
+}
+
+/// Result of assigning a single piece to an area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssignOutcome {
+    Assigned,
+    PieceNotFound,
+    /// The area does not exist in this layout.
+    AreaNotInLayout,
+}
 
 /// The database.
 pub struct Store {
@@ -311,6 +357,299 @@ impl Store {
         Ok(pieces)
     }
 
+    /// Creates an area layout on the given street data version, or on the
+    /// latest one. `None` if the municipality has no such version.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn create_layout(
+        &mut self,
+        municipality_id: i64,
+        name: &str,
+        version_id: Option<i64>,
+    ) -> Result<Option<AreaLayout>, StoreError> {
+        let mut versions = self.versions(municipality_id)?;
+        let version = match version_id {
+            Some(id) => versions.into_iter().find(|v| v.id == id),
+            None => versions.pop(),
+        };
+        let Some(version) = version else {
+            return Ok(None);
+        };
+        self.conn.execute(
+            "INSERT INTO area_layout (municipality_id, version_id, name) VALUES (?1, ?2, ?3)",
+            params![municipality_id, version.id, name],
+        )?;
+        let id = self.conn.last_insert_rowid();
+        Ok(Some(AreaLayout {
+            id,
+            municipality_id,
+            version_id: version.id,
+            version_number: version.number,
+            name: name.to_owned(),
+        }))
+    }
+
+    /// The layouts of a municipality, oldest first.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn layouts(&self, municipality_id: i64) -> Result<Vec<AreaLayout>, StoreError> {
+        let mut q = self.conn.prepare(
+            "SELECT l.id, l.municipality_id, l.version_id, v.number, l.name
+             FROM area_layout l JOIN street_data_version v ON v.id = l.version_id
+             WHERE l.municipality_id = ?1 ORDER BY l.id",
+        )?;
+        let rows = q.query_map([municipality_id], layout_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The layout with this id, if any.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn layout(&self, id: i64) -> Result<Option<AreaLayout>, StoreError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT l.id, l.municipality_id, l.version_id, v.number, l.name
+                 FROM area_layout l JOIN street_data_version v ON v.id = l.version_id
+                 WHERE l.id = ?1",
+                [id],
+                layout_row,
+            )
+            .optional()?)
+    }
+
+    /// Renames a layout; `false` if it does not exist.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn rename_layout(&mut self, id: i64, name: &str) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "UPDATE area_layout SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Deletes a layout with its areas and assignments; `false` if it does not exist.
+    /// Street data is untouched.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn delete_layout(&mut self, id: i64) -> Result<bool, StoreError> {
+        let n = self
+            .conn
+            .execute("DELETE FROM area_layout WHERE id = ?1", [id])?;
+        Ok(n > 0)
+    }
+
+    /// The areas of a layout, in the order they were created.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn areas(&self, layout_id: i64) -> Result<Vec<Area>, StoreError> {
+        let mut q = self.conn.prepare(
+            "SELECT id, layout_id, name, polygon FROM area WHERE layout_id = ?1 ORDER BY id",
+        )?;
+        let rows = q.query_map([layout_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+        })?;
+        let mut areas = Vec::new();
+        for row in rows {
+            let (id, layout_id, name, polygon) = row?;
+            areas.push(Area {
+                id,
+                layout_id,
+                name,
+                polygon: decode_geometry(&polygon)?,
+            });
+        }
+        Ok(areas)
+    }
+
+    /// Saves a new area and assigns every piece of the layout's version that lies
+    /// inside the polygon to it (PRD FR-3); pieces already assigned to another
+    /// area of the layout move to this one. `None` if the layout does not exist.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn create_area(
+        &mut self,
+        layout_id: i64,
+        name: &str,
+        polygon: &[Coord],
+    ) -> Result<Option<Area>, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(None);
+        };
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO area (layout_id, name, polygon) VALUES (?1, ?2, ?3)",
+            params![layout_id, name, encode_geometry(polygon)?],
+        )?;
+        let id = tx.last_insert_rowid();
+        assign_inside(&tx, &layout, id, polygon)?;
+        tx.commit()?;
+        Ok(Some(Area {
+            id,
+            layout_id,
+            name: name.to_owned(),
+            polygon: polygon.to_vec(),
+        }))
+    }
+
+    /// Renames an area and redraws its polygon: its pieces are derived again from
+    /// the new polygon (individual reassignments of this area are lost).
+    /// `None` if the area does not exist in the layout.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn update_area(
+        &mut self,
+        layout_id: i64,
+        area_id: i64,
+        name: &str,
+        polygon: &[Coord],
+    ) -> Result<Option<Area>, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(None);
+        };
+        let tx = self.conn.transaction()?;
+        let n = tx.execute(
+            "UPDATE area SET name = ?3, polygon = ?4 WHERE id = ?2 AND layout_id = ?1",
+            params![layout_id, area_id, name, encode_geometry(polygon)?],
+        )?;
+        if n == 0 {
+            return Ok(None);
+        }
+        tx.execute("DELETE FROM piece_area WHERE area_id = ?1", [area_id])?;
+        assign_inside(&tx, &layout, area_id, polygon)?;
+        tx.commit()?;
+        Ok(Some(Area {
+            id: area_id,
+            layout_id,
+            name: name.to_owned(),
+            polygon: polygon.to_vec(),
+        }))
+    }
+
+    /// Deletes an area; its pieces become unassigned. `false` if it does not exist in the layout.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn delete_area(&mut self, layout_id: i64, area_id: i64) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "DELETE FROM area WHERE id = ?1 AND layout_id = ?2",
+            params![area_id, layout_id],
+        )?;
+        Ok(n > 0)
+    }
+
+    /// Number of pieces assigned to an area.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn area_piece_count(&self, area_id: i64) -> Result<i64, StoreError> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM piece_area WHERE area_id = ?1",
+            [area_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Assigns one piece (e.g. a border piece) to an area of the layout, or to
+    /// no area (`None`).
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn set_piece_area(
+        &mut self,
+        layout_id: i64,
+        osm_way_id: i64,
+        index: i64,
+        area_id: Option<i64>,
+    ) -> Result<AssignOutcome, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(AssignOutcome::PieceNotFound);
+        };
+        let piece_id: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 AND idx = ?3",
+                params![layout.version_id, osm_way_id, index],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(piece_id) = piece_id else {
+            return Ok(AssignOutcome::PieceNotFound);
+        };
+        match area_id {
+            None => {
+                self.conn.execute(
+                    "DELETE FROM piece_area WHERE layout_id = ?1 AND piece_id = ?2",
+                    params![layout_id, piece_id],
+                )?;
+            }
+            Some(area_id) => {
+                let in_layout: bool = self.conn.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM area WHERE id = ?1 AND layout_id = ?2)",
+                    params![area_id, layout_id],
+                    |r| r.get(0),
+                )?;
+                if !in_layout {
+                    return Ok(AssignOutcome::AreaNotInLayout);
+                }
+                upsert_assignment(&self.conn, layout_id, piece_id, area_id)?;
+            }
+        }
+        Ok(AssignOutcome::Assigned)
+    }
+
+    /// The pieces of the layout's version with the area each is assigned to,
+    /// ordered like [`Store::pieces`].
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn layout_pieces(
+        &self,
+        layout_id: i64,
+    ) -> Result<Vec<(StoredPiece, Option<i64>)>, StoreError> {
+        let mut q = self.conn.prepare(
+            "SELECT p.osm_way_id, p.street_name, p.idx, p.length_m, p.geometry, a.area_id
+             FROM area_layout l
+             JOIN piece p ON p.version_id = l.version_id
+             LEFT JOIN piece_area a ON a.layout_id = l.id AND a.piece_id = p.id
+             WHERE l.id = ?1 ORDER BY p.osm_way_id, p.idx",
+        )?;
+        let rows = q.query_map([layout_id], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<i64>>(5)?,
+            ))
+        })?;
+        let mut pieces = Vec::new();
+        for row in rows {
+            let (osm_way_id, street_name, index, length_m, geometry, area) = row?;
+            pieces.push((
+                NewPiece {
+                    osm_way_id,
+                    street_name,
+                    index,
+                    length_m,
+                    geometry: decode_geometry(&geometry)?,
+                },
+                area,
+            ));
+        }
+        Ok(pieces)
+    }
+
     /// The pieces of a version, ordered by street (way id) and position.
     ///
     /// # Errors
@@ -342,6 +681,55 @@ impl Store {
         }
         Ok(pieces)
     }
+}
+
+fn layout_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AreaLayout> {
+    Ok(AreaLayout {
+        id: r.get(0)?,
+        municipality_id: r.get(1)?,
+        version_id: r.get(2)?,
+        version_number: r.get(3)?,
+        name: r.get(4)?,
+    })
+}
+
+fn upsert_assignment(
+    conn: &Connection,
+    layout_id: i64,
+    piece_id: i64,
+    area_id: i64,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO piece_area (layout_id, piece_id, area_id) VALUES (?1, ?2, ?3)
+         ON CONFLICT(layout_id, piece_id) DO UPDATE SET area_id = excluded.area_id",
+        params![layout_id, piece_id, area_id],
+    )?;
+    Ok(())
+}
+
+/// Assigns the pieces of the layout's version inside the polygon to the area.
+fn assign_inside(
+    tx: &Transaction,
+    layout: &AreaLayout,
+    area_id: i64,
+    polygon: &[Coord],
+) -> Result<(), StoreError> {
+    let mut q = tx.prepare("SELECT id, geometry FROM piece WHERE version_id = ?1")?;
+    let rows = q.query_map([layout.version_id], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut inside = Vec::new();
+    for row in rows {
+        let (piece_id, geometry) = row?;
+        if domain::piece_in_polygon(&decode_geometry(&geometry)?, polygon) {
+            inside.push(piece_id);
+        }
+    }
+    drop(q);
+    for piece_id in inside {
+        upsert_assignment(tx, layout.id, piece_id, area_id)?;
+    }
+    Ok(())
 }
 
 fn upsert_municipality(tx: &Transaction, m: &MunicipalityRef) -> Result<i64, StoreError> {
