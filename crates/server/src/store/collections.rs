@@ -6,7 +6,7 @@
 //! (ADR 0005) and are referenced. Everything a collection owns carries its id,
 //! which keeps parallel collections isolated.
 
-use domain::{Coord, Marking, PieceAssignment};
+use domain::{Coord, Marking, PieceAssignment, PieceStatus};
 use rusqlite::{OptionalExtension, params};
 
 use super::{Store, StoreError, StoredPiece, decode_geometry, encode_geometry};
@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS collection_piece (
     piece_id INTEGER NOT NULL REFERENCES piece(id),
     area_id INTEGER REFERENCES collection_area(id),
     status TEXT NOT NULL DEFAULT 'open',
+    status_right TEXT,
     PRIMARY KEY (collection_id, piece_id)
 );
 CREATE TABLE IF NOT EXISTS collection_piece_half (
@@ -94,6 +95,18 @@ pub struct CollectionPieceDetail {
     pub marking: Option<Marking>,
 }
 
+/// A piece with the collection's own state. `status` is the status of the whole piece, or of
+/// its left half; `right_status` is the right half's when it differs (`None`: the same).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CollectionPiece {
+    pub piece: StoredPiece,
+    pub area_id: Option<i64>,
+    pub status: PieceStatus,
+    pub right_status: Option<PieceStatus>,
+    pub assignment: PieceAssignment,
+    pub marking: Option<Marking>,
+}
+
 /// A participant of a collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Participant {
@@ -144,6 +157,12 @@ pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
         .exists([])?;
     if !has_closes_at {
         conn.execute_batch("ALTER TABLE collection ADD COLUMN closes_at INTEGER")?;
+    }
+    let has_status_right = conn
+        .prepare("SELECT 1 FROM pragma_table_info('collection_piece') WHERE name = 'status_right'")?
+        .exists([])?;
+    if !has_status_right {
+        conn.execute_batch("ALTER TABLE collection_piece ADD COLUMN status_right TEXT")?;
     }
     Ok(())
 }
@@ -357,17 +376,23 @@ impl Store {
         Ok(areas)
     }
 
-    /// The pieces of the collection with their snapshot area and the
-    /// collection's own status (as text), ordered by street and position.
+    /// The pieces of the collection with the collection's own status, snapshot
+    /// assignment and marking, ordered by street and position.
     ///
     /// # Errors
     /// On database errors.
     pub fn collection_pieces(
         &self,
         collection_id: i64,
-    ) -> Result<Vec<(StoredPiece, Option<i64>, String)>, StoreError> {
+    ) -> Result<Vec<CollectionPiece>, StoreError> {
+        let details: std::collections::HashMap<(i64, i64), CollectionPieceDetail> = self
+            .collection_piece_details(collection_id)?
+            .into_iter()
+            .map(|d| ((d.osm_way_id, d.index), d))
+            .collect();
         let mut q = self.conn.prepare(
-            "SELECT p.osm_way_id, p.street_name, p.idx, p.length_m, p.geometry, cp.area_id, cp.status
+            "SELECT p.osm_way_id, p.street_name, p.idx, p.length_m, p.geometry, cp.area_id,
+                    cp.status, cp.status_right
              FROM collection_piece cp JOIN piece p ON p.id = cp.piece_id
              WHERE cp.collection_id = ?1 ORDER BY p.osm_way_id, p.idx",
         )?;
@@ -380,22 +405,27 @@ impl Store {
                 r.get::<_, String>(4)?,
                 r.get::<_, Option<i64>>(5)?,
                 r.get::<_, String>(6)?,
+                r.get::<_, Option<String>>(7)?,
             ))
         })?;
         let mut pieces = Vec::new();
         for row in rows {
-            let (osm_way_id, street_name, index, length_m, geometry, area, status) = row?;
-            pieces.push((
-                StoredPiece {
+            let (osm_way_id, street_name, index, length_m, geometry, area_id, status, right) = row?;
+            let detail = details.get(&(osm_way_id, index));
+            pieces.push(CollectionPiece {
+                piece: StoredPiece {
                     osm_way_id,
                     street_name,
                     index,
                     length_m,
                     geometry: decode_geometry(&geometry)?,
                 },
-                area,
-                status,
-            ));
+                area_id,
+                status: PieceStatus::parse(&status).unwrap_or(PieceStatus::Open),
+                right_status: right.as_deref().and_then(PieceStatus::parse),
+                assignment: detail.map_or(PieceAssignment::Unassigned, |d| d.assignment),
+                marking: detail.and_then(|d| d.marking),
+            });
         }
         Ok(pieces)
     }

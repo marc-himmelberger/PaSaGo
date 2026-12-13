@@ -69,3 +69,86 @@ export function areaColor(index: number): string {
 
 /** Color of pieces that belong to no area. */
 export const NO_AREA_COLOR = "#7a8793";
+
+const HALVES = ["any", ["!=", ["get", "left_area_id"], null], ["!=", ["get", "right_area_id"], null]] as never;
+const NO_HALVES = ["!", HALVES] as never;
+/** Offset (px) of the two halves of a border piece from the street line. */
+const HALF_OFFSET = 4;
+/** The layer that receives taps. */
+export const HIT_LAYER = "pieces-hit";
+
+/**
+ * Pieces of a collection (FR-16): one look per status. A border piece is drawn as two
+ * lines, one per half, each with its own status. Invisible wide lines on top take the taps.
+ */
+export function collectionPieceLayers(): LayerSpecification[] {
+  const width = ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 8] as never;
+  const halfWidth = ["interpolate", ["linear"], ["zoom"], 12, 1.5, 18, 5] as never;
+  const layers: unknown[] = [];
+  for (const status of STATUSES) {
+    const dash = status.id === "excluded" ? { "line-dasharray": [1, 1] } : {};
+    layers.push({
+      id: `pieces-${status.id}`,
+      type: "line",
+      source: "pieces",
+      filter: ["all", ["==", ["get", "status"], status.id], NO_HALVES],
+      layout: { "line-cap": "butt" },
+      paint: { "line-color": status.color, "line-width": width, ...dash },
+    });
+    for (const [side, key, offset] of [
+      ["left", "status", -HALF_OFFSET],
+      ["right", "status_right", HALF_OFFSET],
+    ] as const) {
+      layers.push({
+        id: `pieces-${side}-${status.id}`,
+        type: "line",
+        source: "pieces",
+        filter: ["all", ["==", ["get", key], status.id], HALVES],
+        layout: { "line-cap": "butt" },
+        paint: { "line-color": status.color, "line-width": halfWidth, "line-offset": offset, ...dash },
+      });
+    }
+  }
+  // Wide, almost invisible lines: large touch targets (at least 22 px wide).
+  layers.push({
+    id: HIT_LAYER,
+    type: "line",
+    source: "pieces",
+    paint: {
+      "line-color": "#000",
+      "line-opacity": 0.01,
+      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 22, 18, 36],
+    },
+  });
+  return layers as LayerSpecification[];
+}
+
+type Point = { x: number; y: number };
+
+/**
+ * The tapped piece among the candidates the hit layer found: the one whose line is nearest to
+ * the tap (streets can be closer together than a finger is wide). `side` tells on which side of
+ * the line (seen in the direction of the piece) the tap was, which picks the half of a border piece.
+ */
+export function nearestPiece<T extends { geometry: { coordinates: [number, number][] } }>(
+  tap: Point,
+  candidates: T[],
+  project: (lonLat: [number, number]) => Point,
+): { feature: T; side: "left" | "right" } | undefined {
+  let best: { feature: T; side: "left" | "right"; distance: number } | undefined;
+  for (const feature of candidates) {
+    const line = feature.geometry.coordinates.map(project);
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [a, b] = [line[i], line[i + 1]];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const length2 = dx * dx + dy * dy;
+      const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((tap.x - a.x) * dx + (tap.y - a.y) * dy) / length2));
+      const [px, py] = [a.x + t * dx, a.y + t * dy];
+      const distance = Math.hypot(tap.x - px, tap.y - py);
+      // Screen y points down: a positive cross product is to the right of the direction.
+      const side = dx * (tap.y - py) - dy * (tap.x - px) >= 0 ? "right" : "left";
+      if (!best || distance < best.distance) best = { feature, side, distance };
+    }
+  }
+  return best && { feature: best.feature, side: best.side };
+}

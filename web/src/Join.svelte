@@ -5,10 +5,16 @@
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
   import { preloadBaseMap } from "./mapCache";
-  import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
+  import { STATUSES, areaColor, baseMapStyle, collectionPieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
   import Positions from "./Positions.svelte";
   import Claims from "./Claims.svelte";
+  import Marking from "./Marking.svelte";
+  import OverflowMenu from "./OverflowMenu.svelte";
+  import Ranking from "./Ranking.svelte";
+
+  // Entries of the overflow menu (PRD FR-20); each id is handled in `menuContent` below.
+  const menuItems = [{ id: "ranking", label: "Rangliste" }];
 
   let { token }: { token: string } = $props();
 
@@ -116,7 +122,7 @@
         paint: { "fill-color": ["get", "color"], "fill-opacity": 0.12 },
       });
       m.addSource("pieces", { type: "geojson", data: pieces });
-      for (const layer of pieceLayers()) m.addLayer(layer);
+      for (const layer of collectionPieceLayers()) m.addLayer(layer);
       new maplibregl.Marker({ color: "#222" })
         .setLngLat([current.collection_point.lon, current.collection_point.lat])
         .addTo(m);
@@ -200,6 +206,13 @@
       refresh={loadView}
     />
     <Positions {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} map={readyMap} />
+    <Marking
+      {token}
+      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      map={readyMap}
+      closed={view.closed}
+      areas={view.areas}
+    />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
@@ -207,7 +220,15 @@
       {/each}
     </ul>
   </aside>
+  <!-- Other features add their entry to `menuItems` and a branch to the snippet. -->
+  <OverflowMenu items={menuItems} content={menuContent} />
 {/if}
+
+{#snippet menuContent(id: string)}
+  {#if id === "ranking"}
+    <Ranking {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} areas={view?.areas ?? []} />
+  {/if}
+{/snippet}
 
 <style>
   main { max-width: 28rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }

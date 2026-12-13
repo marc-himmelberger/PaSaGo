@@ -19,6 +19,8 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: cargo clippy -p server --all-targets --features demo -- -D warnings
+      - run: cargo test -p server --features demo
       - name: Build the WASM bridge
         run: cargo build -p client-wasm -p simulator-wasm --target wasm32-unknown-unknown
 

@@ -39,7 +39,7 @@ A part of an area layout, defined by a polygon, that a vehicle can claim. Typica
 _Avoid_: Zone, district, region, route
 
 **Street Section** (Strassenabschnitt):
-A street between two intersections. The group that is ticked off manually.
+A street between two intersections. The group of pieces that one tap marks (within the tapped area).
 _Avoid_: Route, segment, road
 
 **Piece** (Stück):
@@ -57,6 +57,10 @@ _Avoid_: Edge piece, boundary segment
 **Marking** (Markierung):
 A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout.
 _Avoid_: Flag, tag, blocklist
+
+**Mark** (markieren):
+To set Open pieces to Collected by hand (a tap on a street section) or later by GPS. It is an operation in the operation log; it never lowers a status. Not to be confused with a Marking, which is a label of an area layout.
+_Avoid_: Tick (in code), check off, flag
 
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
@@ -157,7 +161,30 @@ _Avoid_: Ignored, skipped
 The share of relevant street length per status, shown as a three-part bar (controlled / collected / open).
 _Avoid_: Score, completion rate
 
+**Ranking** (Rangliste):
+All areas ordered by completion (the Collected plus Controlled share of an area's relevant length), most complete first, each with the vehicles that claimed it. It ranks completion, not speed, and lives in the overflow menu, not on the main screen.
+_Avoid_: Leaderboard, scoreboard, highscore
+
+**Overflow Menu** (Menü):
+The menu behind the "⋮" button that holds features that must not clutter the main screen (ranking, later history).
+_Avoid_: Hamburger menu, burger menu, settings menu
+
 ### Driving
+
+**Snapping** (Einrasten):
+Assigning a position to the nearest point on a piece of the street network, if that point is within the snapping distance. A position with no piece within the snapping distance is not snapped and marks nothing.
+_Avoid_: Map matching, rounding
+
+**Snapping Distance** (Einrastdistanz):
+The one tunable maximum distance between a position and a piece for snapping (normal GPS error).
+
+**Implausible Position** (unplausible Position):
+A position that cannot be reached from the previous plausible position at the maximum plausible speed (60 km/h), measured along the street network, not in a straight line. It is ignored.
+_Avoid_: Outlier, bad fix
+
+**Driven Share** (gefahrener Anteil):
+The part of a piece's length that a vehicle has measurably driven in one run. At least 50 % marks the piece.
+_Avoid_: Coverage, progress (progress is a different term)
 
 **Run** (Fahrt):
 One drive of a vehicle between Start and Stop, in either Collect or Control mode.
@@ -176,6 +203,10 @@ _Avoid_: Test mode, simulation
 **Simulated Vehicle** (simuliertes Fahrzeug):
 A vehicle whose position source is the keyboard simulator instead of a real device. It reports positions through the position source interface like a real one. Only exists in demo mode.
 _Avoid_: Fake vehicle, bot, dummy
+
+**Script interface** (Skript-Schnittstelle):
+`window.pasagoScript` in demo builds: lets automated tests drive a simulated vehicle (keys, jump, ticks instead of the clock) like the keyboard does. Everything else a user does is done on the normal page.
+_Avoid_: Test hook, backdoor, automation API
 
 **Position Noise** (Positionsrauschen):
 The random inaccuracy the simulator adds to the true position of a simulated vehicle, as real GPS does. It is reproducible: the same seed gives the same noise.

@@ -34,6 +34,8 @@ export interface PositionSource {
   ): void;
   /** Stops delivering fixes and releases everything the source holds (e.g. wake lock). */
   stop(): void;
+  /** Simulated sources: every fix is sent, none is dropped by the send throttle (a single jump must arrive). */
+  readonly sendEveryFix?: boolean;
 }
 
 /**
@@ -52,6 +54,7 @@ function lazySimulator(): PositionSource {
   let inner: PositionSource | undefined;
   let stopped = false;
   return {
+    sendEveryFix: true,
     start(onFix, onError, onEvent) {
       stopped = false;
       void import("./demo/simulatorSource").then(({ simulatorSource, optionsFromSearch }) => {

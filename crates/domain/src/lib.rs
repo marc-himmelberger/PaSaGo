@@ -4,9 +4,12 @@
 //! browser (see ADR 0001). Terms follow `GLOSSARY.md`.
 
 pub mod closing;
+pub mod interpretation;
 pub mod oplog;
 pub mod position;
+pub mod ranking;
 pub mod simulation;
+pub mod tap;
 
 /// Streets up to this length are a single piece (PRD FR-2).
 pub const SINGLE_PIECE_MAX_LENGTH_M: f64 = 20.0;
@@ -171,7 +174,8 @@ pub fn piece_in_polygon(piece: &[Coord], polygon: &[Coord]) -> bool {
 }
 
 /// The status of a piece (glossary: Status).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PieceStatus {
     Open,
     Collected,
@@ -250,7 +254,10 @@ pub fn effective_status(status: PieceStatus, marking: Option<Marking>) -> PieceS
 }
 
 /// One side of a piece, seen in the direction of the piece's geometry (glossary: Half).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     Left,
     Right,
@@ -336,7 +343,10 @@ impl Progress {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProgressPiece {
     pub length_m: f64,
+    /// The status of the whole piece; for a piece with halves, the status of the left half.
     pub status: PieceStatus,
+    /// The status of the right half of a piece with halves; `None` means the same as `status`.
+    pub right_status: Option<PieceStatus>,
     pub marking: Option<Marking>,
     pub assignment: PieceAssignment,
 }
@@ -347,6 +357,18 @@ pub struct ProgressPiece {
 pub fn area_progress(pieces: &[ProgressPiece], area_id: i64) -> Progress {
     let mut progress = Progress::default();
     for piece in pieces {
+        if let PieceAssignment::Halves { left, right } = piece.assignment {
+            let right_status = piece.right_status.unwrap_or(piece.status);
+            for (owner, status) in [(left, piece.status), (right, right_status)] {
+                if owner == Some(area_id) {
+                    progress.add(
+                        piece.length_m * 0.5,
+                        effective_status(status, piece.marking),
+                    );
+                }
+            }
+            continue;
+        }
         let share = piece.assignment.share_for(area_id);
         if share > 0.0 {
             progress.add(
@@ -356,6 +378,20 @@ pub fn area_progress(pieces: &[ProgressPiece], area_id: i64) -> Progress {
         }
     }
     progress
+}
+
+/// Progress of a whole collection (PRD FR-18): the sum over the given areas. Pieces that belong
+/// to no area are not part of any area and are not counted.
+#[must_use]
+pub fn overall_progress(pieces: &[ProgressPiece], area_ids: &[i64]) -> Progress {
+    let mut total = Progress::default();
+    for area_id in area_ids {
+        let p = area_progress(pieces, *area_id);
+        total.controlled_m += p.controlled_m;
+        total.collected_m += p.collected_m;
+        total.open_m += p.open_m;
+    }
+    total
 }
 
 /// How far (in metres) the shape and length of a piece may differ between two
@@ -558,6 +594,7 @@ mod tests {
         ProgressPiece {
             length_m,
             status,
+            right_status: None,
             marking,
             assignment,
         }
@@ -581,6 +618,53 @@ mod tests {
         let b = area_progress(&pieces, 2);
         assert_eq!((b.collected_m, b.open_m, b.total_m()), (5.0, 0.0, 5.0));
         assert!(area_progress(&pieces, 3).total_m().abs() < 1e-9);
+    }
+
+    #[test]
+    fn overall_progress_adds_up_the_areas_and_skips_pieces_without_area() {
+        let pieces = [
+            progress_piece(
+                10.0,
+                PieceStatus::Collected,
+                None,
+                PieceAssignment::Whole(1),
+            ),
+            progress_piece(20.0, PieceStatus::Open, None, PieceAssignment::Whole(2)),
+            progress_piece(30.0, PieceStatus::Open, None, PieceAssignment::Unassigned),
+            progress_piece(
+                8.0,
+                PieceStatus::Controlled,
+                None,
+                PieceAssignment::Halves {
+                    left: Some(1),
+                    right: Some(2),
+                },
+            ),
+        ];
+        let all = overall_progress(&pieces, &[1, 2]);
+        assert_eq!(
+            (all.controlled_m, all.collected_m, all.open_m),
+            (8.0, 10.0, 20.0)
+        );
+    }
+
+    #[test]
+    fn each_half_counts_with_its_own_status() {
+        let mut border = progress_piece(
+            10.0,
+            PieceStatus::Collected,
+            None,
+            PieceAssignment::Halves {
+                left: Some(1),
+                right: Some(2),
+            },
+        );
+        border.right_status = Some(PieceStatus::Open);
+        let pieces = [border];
+        let a = area_progress(&pieces, 1);
+        assert_eq!((a.collected_m, a.open_m), (5.0, 0.0));
+        let b = area_progress(&pieces, 2);
+        assert_eq!((b.collected_m, b.open_m), (0.0, 5.0));
     }
 
     #[test]
