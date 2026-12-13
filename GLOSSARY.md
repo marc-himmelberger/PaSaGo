@@ -72,6 +72,14 @@ _Avoid_: Invitation, share link, participant link
 A team with one tracking device, a team name, an icon and a mode.
 _Avoid_: Car, team (when meaning the device)
 
+**Team Name** (Teamname):
+The name a vehicle's team gives itself when creating the vehicle, 1 to 40 characters.
+_Avoid_: Vehicle name, group name
+
+**Vehicle Icon** (Fahrzeug-Symbol):
+One of 8 funny pictures (duck, hedgehog, snail, frog, penguin, owl, octopus, pig) that marks a vehicle; unique within a collection.
+_Avoid_: Avatar, emoji, symbol (in code)
+
 **Platform Admin** (Plattform-Admin):
 The operator who sets up municipalities, areas and collections.
 _Avoid_: Admin, organiser, coordinator
@@ -79,6 +87,16 @@ _Avoid_: Admin, organiser, coordinator
 **Claim** (Gebiet übernehmen):
 A vehicle's informational choice of an area; it never blocks anyone from marking elsewhere.
 _Avoid_: Assignment, allocation, beanspruchen, zuweisen
+
+### Synchronisation
+
+**Operation** (Operation):
+A small, uniquely identified, repeatable action of a participant (e.g. create a vehicle). Sending it twice has the effect of once.
+_Avoid_: Event, command, message, update
+
+**Operation Log** (Operationslog):
+The ordered list of all operations of one collection; the server assigns the order (sequence number) and the collection's state is derived from it.
+_Avoid_: Event log, history (history is a later user-facing feature), action log (the later user-facing list)
 
 ### Progress
 
