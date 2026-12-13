@@ -74,10 +74,10 @@
         <span data-testid="collection-state">{c.closed ? "Geschlossen" : "Offen"}</span>
         ({c.closed ? "seit" : "bis"} {closingText(c)})
         {#if !c.closed}
-          <button type="button" data-testid="close-now" onclick={() => closeNow(c)}>Jetzt schliessen</button>
+          <button type="button" data-testid="close-now" onclick={() => closeNow(c)}>Jetzt beenden</button>
         {/if}
         <input type="date" bind:value={untilDay} data-testid="closing-day" aria-label="Schliessen am Ende des Tages" />
-        <button type="button" data-testid="close-at-day" onclick={() => closeAtEndOf(c, untilDay)}>Am Tagesende schliessen</button>
+        <button type="button" data-testid="close-at-day" onclick={() => closeAtEndOf(c, untilDay)}>Am Tagesende beenden</button>
         <button type="button" data-testid="close-default" onclick={() => closeAtEndOf(c, null)}>Zurück zum Tagesende der Sammlung</button>
       </li>
     {/each}

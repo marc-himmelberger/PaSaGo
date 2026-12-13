@@ -85,7 +85,7 @@ test("participants join two parallel collections by link and only see their own"
   await expect(firstCollection.getByTestId("collection-state")).toHaveText("Geschlossen");
   await expect(annaPage.getByTestId("closed-banner")).toBeVisible({ timeout: 10_000 });
   await expect(annaPage.getByTestId("participant")).toHaveText(["Anna", "Ben"]);
-  const late = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+  const late = await browser.newContext({ baseURL: DEMO_URL });
   const latePage = await late.newPage();
   await latePage.goto(`/${firstPath}`);
   await expect(latePage.getByTestId("closed-notice")).toBeVisible();
