@@ -4,7 +4,7 @@
 
 PaSaGo makes paper collections (Papiersammlungen) in Swiss municipalities simpler, better coordinated and easier to oversee. All collecting teams share one map: they see which streets are done, where the other vehicles are, and which areas still need collecting or controlling. Traditional collection without the app stays part of the system.
 
-> **Status:** Early stage. The product requirements are written; there is no implementation yet.
+> **Status:** Early stage. The product requirements are written; only a browser shell with an empty map exists so far.
 
 ## Features (MVP)
 
@@ -34,7 +34,28 @@ cargo run -p server                                         # server on 127.0.0.
 cargo build -p client-wasm --target wasm32-unknown-unknown  # WASM bridge
 ```
 
-The browser UI and the end-to-end tests are not set up yet.
+### Web part and end-to-end tests
+
+Requires Node 24 with [Corepack](https://nodejs.org/api/corepack.html) (provides pnpm) and the `wasm-bindgen` CLI in the version pinned in `Cargo.lock`:
+
+```sh
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+corepack enable          # once; use --install-directory <dir> if /usr/bin is not writable
+pnpm install
+pnpm build:web           # builds the WASM bridge and the Svelte page into web/dist
+cargo run -p server      # serves web/dist (PASAGO_WEB_DIR) on http://127.0.0.1:3000
+pnpm dev:web             # alternative: Vite dev server with hot reload (needs the server for /health)
+```
+
+End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 4173 and need a built page:
+
+```sh
+pnpm --filter e2e exec playwright install chromium   # once
+pnpm build:web
+pnpm test:e2e
+```
+
+On Ubuntu 20.04 (e.g. WSL2) Playwright does not offer a Chromium build; prefix both Playwright commands with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu22.04-x64`.
 
 ## Contributing
 
