@@ -406,3 +406,76 @@ async fn a_closed_collection_refuses_marking_and_stays_unchanged() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(s.api.progress(&s.token, &s.anna).await, before);
 }
+
+async fn mark_area(s: &Setup, session: &str, id: &str, area_id: i64) -> (StatusCode, Value) {
+    let features = s.api.pieces(&s.token, session).await;
+    let pieces: Vec<Value> = features
+        .iter()
+        .map(|f| {
+            let mut p = f["properties"].clone();
+            p["geometry"] = f["geometry"]["coordinates"].clone();
+            p
+        })
+        .collect();
+    let plan: Value = serde_json::from_str(
+        &domain::area_marking::plan_json(&Value::Array(pieces).to_string(), "{}", area_id).unwrap(),
+    )
+    .unwrap();
+    let op = json!({"id": id, "type": "mark_area", "area_id": area_id, "pieces": plan["targets"]});
+    s.api
+        .call(
+            "POST",
+            &format!("/api/collections/{}/operations", s.token),
+            Some(session),
+            Some(op),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn marking_an_area_collects_what_is_open_in_it_and_nothing_else_and_can_be_undone() {
+    let s = setup().await;
+    let (nord, sued) = s.areas;
+    let before = s.api.progress(&s.token, &s.anna).await;
+    let (status, body) = mark_area(&s, &s.anna, "area1", nord).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let p = s.api.progress(&s.token, &s.ben).await;
+    assert!(m(&area(&p, nord)["open_m"]).abs() < 1e-9);
+    assert!(m(&area(&p, nord)["collected_m"]) > 100.0);
+    // The other half of the border piece and the other area stay as they were.
+    assert_eq!(
+        area(&p, sued)["collected_m"],
+        area(&before, sued)["collected_m"]
+    );
+    assert_eq!(
+        s.api.piece(&s.token, &s.ben, 1002, 0).await["status_right"],
+        "open"
+    );
+    // Nothing left to do: a second area marking has no pieces.
+    let (status, body) = mark_area(&s, &s.ben, "area2", nord).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["rejected"], "no_pieces");
+    // One undo reverts the whole operation.
+    let undo = json!({"id": "u", "type": "undo", "target": "area1"});
+    let uri = format!("/api/collections/{}/operations", s.token);
+    let (status, _) = s.api.call("POST", &uri, Some(&s.anna), Some(undo)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(s.api.progress(&s.token, &s.ben).await, before);
+}
+
+#[tokio::test]
+async fn marking_an_unknown_area_is_rejected_and_a_closed_collection_refuses_it() {
+    let s = setup().await;
+    let op = json!({"id": "x", "type": "mark_area", "area_id": 999,
+        "pieces": [{"way": 1001, "index": 0}]});
+    let uri = format!("/api/collections/{}/operations", s.token);
+    let (status, body) = s.api.call("POST", &uri, Some(&s.anna), Some(op)).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["rejected"], "unknown_area");
+    s.store
+        .lock()
+        .unwrap()
+        .set_clock(Arc::new(domain::closing::FixedClock(2_000_000_000)));
+    let (status, _) = mark_area(&s, &s.anna, "y", s.areas.0).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

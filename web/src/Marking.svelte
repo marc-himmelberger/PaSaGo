@@ -8,6 +8,7 @@
   import { loadDomain } from "./domain";
   import { HIT_LAYER, nearestPiece } from "./map";
   import History from "./History.svelte";
+  import MarkArea from "./MarkArea.svelte";
   import { OperationLog, type CollectionState, type PieceTarget } from "./oplog";
 
   let {
@@ -201,6 +202,17 @@
         <li data-testid="area-progress" data-area={areas.find((x) => x.id === a.area_id)?.name ?? a.name}>
           <span class="name">{a.name}</span>
           {@render bar(a, "area-bar")}
+          <MarkArea
+            area={{ id: a.area_id, name: areas.find((x) => x.id === a.area_id)?.name ?? a.name }}
+            {log}
+            {logState}
+            {closed}
+            pieces={() => features}
+            done={(text, error) => {
+              message = text;
+              failed = error;
+            }}
+          />
         </li>
       {/each}
     </ul>

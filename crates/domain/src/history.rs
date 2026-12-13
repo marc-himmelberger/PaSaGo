@@ -18,6 +18,8 @@ use crate::oplog::{LogEntry, OperationKind, State, StatusChange, UndoInfo};
 pub enum ActionKind {
     /// Marked pieces as Collected by hand.
     MarkCollected,
+    /// Marked a whole area as collected.
+    MarkArea,
 }
 
 /// The action kind of an operation kind, or `None` if it is not an undoable action
@@ -26,6 +28,7 @@ pub enum ActionKind {
 pub fn action_kind(kind: &OperationKind) -> Option<ActionKind> {
     match kind {
         OperationKind::MarkCollected { .. } => Some(ActionKind::MarkCollected),
+        OperationKind::MarkArea { .. } => Some(ActionKind::MarkArea),
         _ => None,
     }
 }

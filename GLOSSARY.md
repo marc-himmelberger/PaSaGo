@@ -62,6 +62,10 @@ _Avoid_: Flag, tag, blocklist
 To set Open pieces to Collected by hand (a tap on a street section) or later by GPS. It is an operation in the operation log; it never lowers a status. Not to be confused with a Marking, which is a label of an area layout.
 _Avoid_: Tick (in code), check off, flag
 
+**Mark Area** (Gebiet als gesammelt markieren):
+To Mark all remaining Open, relevant (not Excluded) pieces and halves of one Area in a single operation, after the participant confirmed how much of the Area is still open. It is one undoable History entry and leaves the same state as driving the Area with GPS.
+_Avoid_: Complete area, finish area, close area
+
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
 _Avoid_: Depot, base, drop-off
