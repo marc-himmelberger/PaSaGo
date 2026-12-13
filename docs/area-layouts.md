@@ -11,4 +11,16 @@ Notes for building on area layouts and areas (PRD FR-3, FR-6a; ADR 0005). Terms 
   - `POST /layouts/{id}/areas`, `PUT|DELETE /layouts/{id}/areas/{area_id}` (`{name, polygon}`)
   - `PUT /layouts/{id}/pieces/{way}/{index}/area` (`{area_id}`, `null` for no area)
 - Web: `web/src/Layouts.svelte` (list, create, rename, delete) and `web/src/LayoutEditor.svelte` (MapLibre editor: draw a polygon, save, click a piece to assign it), both inside the admin page. Area colors: `areaColor` in `web/src/map.ts`.
-- E2E: `e2e/tests/layouts.spec.ts` on the demo server. Not yet built: border halves (FR-4), street markings (FR-5), export and import (FR-10, FR-10a); they extend the same tables and routes.
+- E2E: `e2e/tests/layouts.spec.ts` on the demo server. Not yet built: export and import (FR-10, FR-10a); they extend the same tables and routes.
+
+## Halves and markings (PRD FR-4, FR-5, FR-17)
+
+- Halves: `piece_half (layout_id, piece_id, side, area_id)`, side `left` or `right` in the direction of the piece's geometry. A piece has either a whole assignment (`piece_area`) or halves; setting one removes the other (also when a polygon is saved or redrawn). A half counts for half of the piece's length (`domain::PieceAssignment::share_for`).
+- Markings: `piece_marking (layout_id, piece_id, marking)` with `no_entrances`, `not_relevant`, `not_drivable` (`domain::Marking`). A marked piece is Excluded in this layout whatever its stored status (`domain::effective_status`). They belong to the layout: another layout of the same version is unaffected.
+- Progress by length: `domain::area_progress(pieces, area_id)` returns `Progress { controlled_m, collected_m, open_m }`; Excluded and marked pieces are not counted. Later milestones (progress bars, GPS marking) reuse it with `ProgressPiece`.
+- Routes (admin, in `crates/server/src/admin/markings.rs`; storage in `crates/server/src/store/markings.rs`):
+  - `PUT /layouts/{id}/pieces/{way}/{index}/halves` (`{left, right}`, area ids or `null`)
+  - `PUT /layouts/{id}/pieces/{way}/{index}/marking` and `PUT /layouts/{id}/streets/{way}/marking` (`{marking}`, `null` removes)
+  - `GET /layouts/{id}/progress` (per area, metres)
+  - `GET /layouts/{id}` pieces now also carry `length_m`, `left_area_id`, `right_area_id`, `marking`, `status` (`area_id` is only set for whole assignments).
+- Web: selected-piece panel in `LayoutEditor.svelte` (halves, markings); halves are drawn as two offset lines, marked pieces dashed orange. E2E: `e2e/tests/markings.spec.ts`.

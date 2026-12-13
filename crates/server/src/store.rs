@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS piece_area (
 );
 ";
 
+mod markings;
+pub use markings::{EditOutcome, LayoutPiece};
+
 /// Storage error.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -154,6 +157,7 @@ impl Store {
     fn init(conn: Connection) -> Result<Self, StoreError> {
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.execute_batch(SCHEMA)?;
+        conn.execute_batch(markings::SCHEMA)?;
         Ok(Self { conn })
     }
 
@@ -525,6 +529,7 @@ impl Store {
             return Ok(None);
         }
         tx.execute("DELETE FROM piece_area WHERE area_id = ?1", [area_id])?;
+        tx.execute("DELETE FROM piece_half WHERE area_id = ?1", [area_id])?;
         assign_inside(&tx, &layout, area_id, polygon)?;
         tx.commit()?;
         Ok(Some(Area {
@@ -591,6 +596,7 @@ impl Store {
                     "DELETE FROM piece_area WHERE layout_id = ?1 AND piece_id = ?2",
                     params![layout_id, piece_id],
                 )?;
+                markings::clear_halves(&self.conn, layout_id, piece_id)?;
             }
             Some(area_id) => {
                 let in_layout: bool = self.conn.query_row(
@@ -704,7 +710,7 @@ fn upsert_assignment(
          ON CONFLICT(layout_id, piece_id) DO UPDATE SET area_id = excluded.area_id",
         params![layout_id, piece_id, area_id],
     )?;
-    Ok(())
+    markings::clear_halves(conn, layout_id, piece_id)
 }
 
 /// Assigns the pieces of the layout's version inside the polygon to the area.

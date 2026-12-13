@@ -130,19 +130,15 @@ pub(super) async fn detail(
     let store = state.store.lock().map_err(|_| ApiError::Internal)?;
     let layout = store.layout(id)?.ok_or(ApiError::NotFound)?;
     let features: Vec<serde_json::Value> = store
-        .layout_pieces(id)?
-        .into_iter()
-        .map(|(piece, area_id)| {
+        .layout_piece_details(id)?
+        .ok_or(ApiError::NotFound)?
+        .iter()
+        .map(|p| {
             let coordinates: Vec<[f64; 2]> =
-                piece.geometry.iter().map(|c| [c.lon, c.lat]).collect();
+                p.piece.geometry.iter().map(|c| [c.lon, c.lat]).collect();
             serde_json::json!({
                 "type": "Feature",
-                "properties": {
-                    "way": piece.osm_way_id,
-                    "index": piece.index,
-                    "street": piece.street_name,
-                    "area_id": area_id,
-                },
+                "properties": super::markings::piece_properties(p),
                 "geometry": { "type": "LineString", "coordinates": coordinates },
             })
         })

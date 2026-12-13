@@ -11,9 +11,26 @@
   type Area = { id: number; name: string; polygon: [number, number][]; piece_count: number };
   type PieceFeature = {
     type: "Feature";
-    properties: { way: number; index: number; street: string | null; area_id: number | null; color?: string };
+    properties: {
+      way: number;
+      index: number;
+      street: string | null;
+      area_id: number | null;
+      left_area_id: number | null;
+      right_area_id: number | null;
+      marking: string | null;
+      color?: string;
+      left_color?: string;
+      right_color?: string;
+    };
     geometry: { type: "LineString"; coordinates: [number, number][] };
   };
+  type AreaProgress = { area_id: number; total_m: number; controlled_m: number; collected_m: number; open_m: number };
+  const MARKINGS = [
+    { id: "no_entrances", label: "keine Hauseingänge" },
+    { id: "not_relevant", label: "nicht relevant" },
+    { id: "not_drivable", label: "nicht befahrbar" },
+  ];
   type Detail = {
     id: number;
     name: string;
@@ -36,6 +53,17 @@
   let areaName = $state("");
   let selected = $state<{ way: number; index: number; street: string | null } | null>(null);
   let targetArea = $state("");
+  let leftArea = $state("");
+  let rightArea = $state("");
+  let markingChoice = $state("");
+  let progress = $state<AreaProgress[]>([]);
+
+  const selectedFeature = $derived(
+    selected
+      ? detail?.pieces.features.find((f) => f.properties.way === selected!.way && f.properties.index === selected!.index)
+      : undefined,
+  );
+  const hasHalves = (p: PieceFeature["properties"]) => p.left_area_id !== null || p.right_area_id !== null;
 
   const colorOf = (areaId: number | null) => {
     const index = detail?.areas.findIndex((a) => a.id === areaId) ?? -1;
@@ -46,6 +74,8 @@
     const res = await api("GET", `/layouts/${layoutId}`);
     if (!res.ok) return (message = "Gebietsaufteilung konnte nicht geladen werden");
     detail = await res.json();
+    const progressRes = await api("GET", `/layouts/${layoutId}/progress`);
+    if (progressRes.ok) progress = await progressRes.json();
   }
 
   function render() {
@@ -54,7 +84,12 @@
       type: "FeatureCollection",
       features: detail.pieces.features.map((f) => ({
         ...f,
-        properties: { ...f.properties, color: colorOf(f.properties.area_id) },
+        properties: {
+          ...f.properties,
+          color: colorOf(f.properties.area_id),
+          left_color: colorOf(f.properties.left_area_id),
+          right_color: colorOf(f.properties.right_area_id),
+        },
       })),
     };
     const areas = {
@@ -111,9 +146,36 @@
       { layers: ["layout-pieces"] },
     )[0];
     if (!hit) return (selected = null);
-    const p = hit.properties as { way: number; index: number; street: string | null; area_id: number | null };
+    const p = hit.properties as PieceFeature["properties"];
     selected = { way: p.way, index: p.index, street: p.street };
     targetArea = p.area_id ? String(p.area_id) : "";
+    // Properties of rendered features come back as strings or null; "null" would be an id.
+    const id = (v: unknown) => (v === null || v === undefined || v === "null" ? "" : String(v));
+    leftArea = id(p.left_area_id);
+    rightArea = id(p.right_area_id);
+    markingChoice = p.marking ?? "";
+  }
+
+  async function saveHalves() {
+    if (!selected) return;
+    const res = await api("PUT", `/layouts/${layoutId}/pieces/${selected.way}/${selected.index}/halves`, {
+      left: leftArea ? Number(leftArea) : null,
+      right: rightArea ? Number(rightArea) : null,
+    });
+    if (!res.ok) return (message = "Strassenseiten konnten nicht zugewiesen werden");
+    message = "Strassenseiten zugewiesen";
+    await load();
+  }
+
+  async function saveMarking(wholeStreet: boolean) {
+    if (!selected) return;
+    const path = wholeStreet
+      ? `/layouts/${layoutId}/streets/${selected.way}/marking`
+      : `/layouts/${layoutId}/pieces/${selected.way}/${selected.index}/marking`;
+    const res = await api("PUT", path, { marking: markingChoice || null });
+    if (!res.ok) return (message = "Markierung konnte nicht gespeichert werden");
+    message = markingChoice ? "Markierung gespeichert" : "Markierung entfernt";
+    await load();
   }
 
   async function saveArea(event: Event) {
@@ -167,6 +229,29 @@
         source: "layout-pieces",
         paint: { "line-color": ["get", "color"], "line-width": ["interpolate", ["linear"], ["zoom"], 12, 3, 18, 9] },
       });
+      // Halves of border pieces: one offset line per street side, in the color of its area.
+      const halfWidth = ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 6] as never;
+      for (const [side, offset] of [["left", -4], ["right", 4]] as const) {
+        map!.addLayer({
+          id: `layout-half-${side}`,
+          type: "line",
+          source: "layout-pieces",
+          filter: ["any", ["!=", ["get", "left_area_id"], null], ["!=", ["get", "right_area_id"], null]],
+          paint: { "line-color": ["get", `${side}_color`], "line-width": halfWidth, "line-offset": offset },
+        });
+      }
+      // Excluded (marked) pieces look different: dashed and dark over the area color.
+      map!.addLayer({
+        id: "layout-excluded",
+        type: "line",
+        source: "layout-pieces",
+        filter: ["!=", ["get", "marking"], null],
+        paint: {
+          "line-color": "#d1521b",
+          "line-width": ["interpolate", ["linear"], ["zoom"], 12, 3, 18, 9],
+          "line-dasharray": [1, 1],
+        },
+      });
       map!.addLayer({
         id: "layout-selected",
         type: "line",
@@ -198,7 +283,8 @@
     data-testid="editor-map"
     data-ready={mapReady && detail !== null}
     data-draft={draft.length}
-    data-assigned={detail?.pieces.features.filter((f) => f.properties.area_id !== null).length ?? 0}
+    data-assigned={detail?.pieces.features.filter((f) => f.properties.area_id !== null || hasHalves(f.properties)).length ?? 0}
+    data-excluded={detail?.pieces.features.filter((f) => f.properties.marking !== null).length ?? 0}
   ></div>
 
   <div class="tools">
@@ -220,6 +306,7 @@
       <li data-testid="area">
         <span class="swatch" style="background: {areaColor(i)}"></span>
         <strong>{area.name}</strong>: <span data-testid="area-pieces">{area.piece_count} Stücke</span>
+        <span data-testid="area-length">{Math.round(progress.find((p) => p.area_id === area.id)?.total_m ?? 0)} m</span>
         <button onclick={() => deleteArea(area.id)}>Gebiet löschen</button>
       </li>
     {/each}
@@ -235,6 +322,40 @@
         {/each}
       </select>
       <button onclick={() => assign(targetArea ? Number(targetArea) : null)}>Stück zuweisen</button>
+    </p>
+    <p data-testid="halves">
+      Strassenseiten (Grenzstrasse, in Richtung des Stücks):
+      <label>
+        links
+        <select bind:value={leftArea} data-testid="left-area">
+          <option value="">kein Gebiet</option>
+          {#each detail?.areas ?? [] as area (area.id)}
+            <option value={String(area.id)}>{area.name}</option>
+          {/each}
+        </select>
+      </label>
+      <label>
+        rechts
+        <select bind:value={rightArea} data-testid="right-area">
+          <option value="">kein Gebiet</option>
+          {#each detail?.areas ?? [] as area (area.id)}
+            <option value={String(area.id)}>{area.name}</option>
+          {/each}
+        </select>
+      </label>
+      <button onclick={saveHalves}>Strassenseiten zuweisen</button>
+    </p>
+    <p data-testid="marking">
+      Markierung:
+      <select bind:value={markingChoice} data-testid="marking-choice">
+        <option value="">keine</option>
+        {#each MARKINGS as m (m.id)}
+          <option value={m.id}>{m.label}</option>
+        {/each}
+      </select>
+      <button onclick={() => saveMarking(false)}>Stück markieren</button>
+      <button onclick={() => saveMarking(true)}>Ganze Strasse markieren</button>
+      {#if selectedFeature?.properties.marking}<strong data-testid="piece-excluded">ausgeschlossen</strong>{/if}
     </p>
   {:else if !drawing}
     <p>Stück auf der Karte anklicken, um es einem Gebiet zuzuweisen.</p>

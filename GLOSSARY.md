@@ -42,6 +42,10 @@ _Avoid_: Side segment
 A piece on or near the boundary between two areas, which the Platform Admin can assign individually to one area regardless of the polygons.
 _Avoid_: Edge piece, boundary segment
 
+**Marking** (Markierung):
+A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout.
+_Avoid_: Flag, tag, blocklist
+
 **Collection Point** (Sammelplatz):
 Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
 _Avoid_: Depot, base, drop-off

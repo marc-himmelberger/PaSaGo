@@ -7,6 +7,7 @@
 //! protected the same way.
 
 mod layouts;
+mod markings;
 
 use std::sync::{Arc, Mutex};
 
@@ -108,6 +109,19 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
             "/layouts/{id}/pieces/{way}/{index}/area",
             put(layouts::assign_piece),
         )
+        .route(
+            "/layouts/{id}/pieces/{way}/{index}/halves",
+            put(markings::set_halves),
+        )
+        .route(
+            "/layouts/{id}/pieces/{way}/{index}/marking",
+            put(markings::set_piece_marking),
+        )
+        .route(
+            "/layouts/{id}/streets/{way}/marking",
+            put(markings::set_street_marking),
+        )
+        .route("/layouts/{id}/progress", get(markings::progress))
         .layer(middleware::from_fn_with_state(config, require_password))
         .with_state(AdminState { store, source })
 }

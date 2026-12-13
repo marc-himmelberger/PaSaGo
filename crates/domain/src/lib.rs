@@ -201,9 +201,250 @@ impl PieceStatus {
     }
 }
 
+/// Why a piece is excluded (PRD FR-5); stored per area layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Marking {
+    /// "no house entrances" (keine Hauseingänge)
+    NoEntrances,
+    /// "not relevant" (nicht relevant)
+    NotRelevant,
+    /// "not drivable" (nicht befahrbar)
+    NotDrivable,
+}
+
+impl Marking {
+    /// All markings.
+    pub const ALL: [Self; 3] = [Self::NoEntrances, Self::NotRelevant, Self::NotDrivable];
+
+    /// Stable name used in storage and in the API.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoEntrances => "no_entrances",
+            Self::NotRelevant => "not_relevant",
+            Self::NotDrivable => "not_drivable",
+        }
+    }
+
+    /// Inverse of [`Marking::as_str`].
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.as_str() == name)
+    }
+}
+
+/// The status a piece has in a layout: a marked piece is Excluded whatever
+/// its stored status (PRD FR-5).
+#[must_use]
+pub fn effective_status(status: PieceStatus, marking: Option<Marking>) -> PieceStatus {
+    if marking.is_some() {
+        PieceStatus::Excluded
+    } else {
+        status
+    }
+}
+
+/// One side of a piece, seen in the direction of the piece's geometry (glossary: Half).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Side {
+    Left,
+    Right,
+}
+
+impl Side {
+    /// Stable name used in storage and in the API.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+        }
+    }
+
+    /// Inverse of [`Side::as_str`].
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "left" => Some(Self::Left),
+            "right" => Some(Self::Right),
+            _ => None,
+        }
+    }
+}
+
+/// Which area(s) a piece belongs to in a layout (PRD FR-3, FR-4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PieceAssignment {
+    /// Belongs to no area.
+    Unassigned,
+    /// Belongs entirely to one area.
+    Whole(i64),
+    /// A border street: each half belongs to its own area (or to none).
+    Halves {
+        left: Option<i64>,
+        right: Option<i64>,
+    },
+}
+
+impl PieceAssignment {
+    /// The share of the piece's length (0, 0.5 or 1) that counts for the area.
+    #[must_use]
+    pub fn share_for(self, area_id: i64) -> f64 {
+        match self {
+            Self::Unassigned => 0.0,
+            Self::Whole(a) => f64::from(u8::from(a == area_id)),
+            Self::Halves { left, right } => {
+                0.5 * f64::from(u8::from(left == Some(area_id)))
+                    + 0.5 * f64::from(u8::from(right == Some(area_id)))
+            }
+        }
+    }
+}
+
+/// Relevant street length in metres per status (PRD FR-17).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Progress {
+    pub controlled_m: f64,
+    pub collected_m: f64,
+    pub open_m: f64,
+}
+
+impl Progress {
+    /// Total relevant length; Excluded length is not part of it.
+    #[must_use]
+    pub fn total_m(&self) -> f64 {
+        self.controlled_m + self.collected_m + self.open_m
+    }
+
+    /// Adds a length with the given status; Excluded length is ignored.
+    pub fn add(&mut self, length_m: f64, status: PieceStatus) {
+        match status {
+            PieceStatus::Open => self.open_m += length_m,
+            PieceStatus::Collected => self.collected_m += length_m,
+            PieceStatus::Controlled => self.controlled_m += length_m,
+            PieceStatus::Excluded => {}
+        }
+    }
+}
+
+/// A piece as needed for progress in one area layout.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProgressPiece {
+    pub length_m: f64,
+    pub status: PieceStatus,
+    pub marking: Option<Marking>,
+    pub assignment: PieceAssignment,
+}
+
+/// Progress of one area (PRD FR-4, FR-5, FR-17): by length, only the part of each piece
+/// that belongs to the area, and without marked or Excluded pieces.
+#[must_use]
+pub fn area_progress(pieces: &[ProgressPiece], area_id: i64) -> Progress {
+    let mut progress = Progress::default();
+    for piece in pieces {
+        let share = piece.assignment.share_for(area_id);
+        if share > 0.0 {
+            progress.add(
+                piece.length_m * share,
+                effective_status(piece.status, piece.marking),
+            );
+        }
+    }
+    progress
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn progress_piece(
+        length_m: f64,
+        status: PieceStatus,
+        marking: Option<Marking>,
+        assignment: PieceAssignment,
+    ) -> ProgressPiece {
+        ProgressPiece {
+            length_m,
+            status,
+            marking,
+            assignment,
+        }
+    }
+
+    #[test]
+    fn the_halves_of_a_border_street_count_only_for_their_own_area() {
+        let border = progress_piece(
+            10.0,
+            PieceStatus::Collected,
+            None,
+            PieceAssignment::Halves {
+                left: Some(1),
+                right: Some(2),
+            },
+        );
+        let whole_a = progress_piece(10.0, PieceStatus::Open, None, PieceAssignment::Whole(1));
+        let pieces = [border, whole_a];
+        let a = area_progress(&pieces, 1);
+        assert_eq!((a.collected_m, a.open_m), (5.0, 10.0));
+        let b = area_progress(&pieces, 2);
+        assert_eq!((b.collected_m, b.open_m, b.total_m()), (5.0, 0.0, 5.0));
+        assert!(area_progress(&pieces, 3).total_m().abs() < 1e-9);
+    }
+
+    #[test]
+    fn both_halves_in_one_area_count_fully_and_a_missing_half_counts_for_nobody() {
+        let same = PieceAssignment::Halves {
+            left: Some(1),
+            right: Some(1),
+        };
+        assert!((same.share_for(1) - 1.0).abs() < 1e-9);
+        let one = PieceAssignment::Halves {
+            left: Some(1),
+            right: None,
+        };
+        assert!((one.share_for(1) - 0.5).abs() < 1e-9);
+        assert!(one.share_for(2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn marked_and_excluded_pieces_are_not_counted_and_lengths_weigh_by_metres() {
+        let pieces = [
+            progress_piece(
+                10.0,
+                PieceStatus::Controlled,
+                None,
+                PieceAssignment::Whole(1),
+            ),
+            progress_piece(2.0, PieceStatus::Open, None, PieceAssignment::Whole(1)),
+            progress_piece(
+                50.0,
+                PieceStatus::Collected,
+                Some(Marking::NotDrivable),
+                PieceAssignment::Whole(1),
+            ),
+            progress_piece(7.0, PieceStatus::Excluded, None, PieceAssignment::Whole(1)),
+        ];
+        let p = area_progress(&pieces, 1);
+        assert_eq!((p.controlled_m, p.collected_m, p.open_m), (10.0, 0.0, 2.0));
+        assert_eq!(p.total_m(), 12.0);
+        assert_eq!(
+            effective_status(PieceStatus::Open, Some(Marking::NoEntrances)),
+            PieceStatus::Excluded
+        );
+        assert_eq!(effective_status(PieceStatus::Open, None), PieceStatus::Open);
+    }
+
+    #[test]
+    fn marking_and_side_names_round_trip() {
+        for m in Marking::ALL {
+            assert_eq!(Marking::parse(m.as_str()), Some(m));
+        }
+        assert_eq!(Marking::parse("x"), None);
+        for s in [Side::Left, Side::Right] {
+            assert_eq!(Side::parse(s.as_str()), Some(s));
+        }
+        assert_eq!(Side::parse("up"), None);
+    }
 
     #[test]
     fn status_names_round_trip_and_unknown_names_are_rejected() {
