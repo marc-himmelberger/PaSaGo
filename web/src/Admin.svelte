@@ -2,6 +2,7 @@
   // Platform Admin page (PRD FR-6), reachable at /#admin. All setup functions
   // go through /api/admin, which the server protects with the admin password.
   import { onMount } from "svelte";
+  import Collections from "./Collections.svelte";
   import Layouts from "./Layouts.svelte";
 
   type Version = { id: number; number: number; piece_count: number };
@@ -84,6 +85,7 @@
             {/each}
           </ul>
           <Layouts municipalityId={m.id} {api} hasVersion={m.versions.length > 0} />
+          <Collections municipalityId={m.id} municipalityName={m.name} {api} />
         </li>
       {/each}
     </ul>

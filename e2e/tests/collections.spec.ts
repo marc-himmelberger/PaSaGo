@@ -1,0 +1,82 @@
+import { expect, test, type Browser } from "@playwright/test";
+import { ADMIN_PASSWORD } from "../test-env";
+
+// The server with the fictional demo municipality (see playwright.config.ts).
+test.use({ baseURL: "http://127.0.0.1:4175" });
+
+const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
+
+async function participant(browser: Browser, joinPath: string, nickname: string) {
+  const context = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+  const page = await context.newPage();
+  await page.goto(joinPath);
+  await page.getByTestId("nickname").fill(nickname);
+  await page.getByRole("button", { name: "Beitreten" }).click();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  return page;
+}
+
+test("participants join two parallel collections by link and only see their own", async ({
+  page,
+  request,
+  browser,
+}) => {
+  // Setup by the Platform Admin: a layout with two areas.
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer Sammlungen" } })
+  ).json();
+  for (const [name, w, e] of [
+    ["Nord", 7.9998, 8.0006],
+    ["Süd", 8.0006, 8.004],
+  ] as const) {
+    await request.post(`/api/admin/layouts/${layout.id}/areas`, {
+      headers: AUTH,
+      data: { name, polygon: [[w, 46.999], [e, 46.999], [e, 47.002], [w, 47.002]] },
+    });
+  }
+
+  // The admin creates a collection in the page and gets its join link.
+  await page.goto("/#admin");
+  await page.getByTestId("password").fill(ADMIN_PASSWORD);
+  await page.getByRole("button", { name: "Anmelden" }).click();
+  const municipality = page.getByTestId("municipality").filter({ hasText: "Musterhausen" });
+  await municipality.getByTestId("collection-layout").selectOption({ label: "Verein fuer Sammlungen" });
+  await municipality.getByTestId("collection-day").fill("2027-05-08");
+  await municipality.getByRole("button", { name: "Sammlung anlegen" }).click();
+  const joinLink = municipality.getByTestId("join-link");
+  await expect(joinLink).toHaveCount(1);
+  const firstPath = new URL((await joinLink.textContent())!).hash;
+
+  // A second collection on the same day.
+  const second = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-05-08" } })
+  ).json();
+
+  // The join page tells about location sharing before a nickname is chosen.
+  const anna = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+  const annaPage = await anna.newPage();
+  await annaPage.goto(`/${firstPath}`);
+  await expect(annaPage.getByTestId("location-notice")).toContainText("Positionen der Fahrzeuge");
+  await annaPage.getByTestId("nickname").fill("Anna");
+  await annaPage.getByRole("button", { name: "Beitreten" }).click();
+  await expect(annaPage.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await expect(annaPage.getByTestId("map")).toHaveAttribute("data-pieces", "24");
+
+  const ben = await participant(browser, `/${firstPath}`, "Ben");
+  const carl = await participant(browser, second.join_path, "Carl");
+
+  // Two participants in the first collection see each other, at the collection point.
+  await expect(ben.getByTestId("participant")).toHaveText(["Anna", "Ben"]);
+  await expect(annaPage.getByTestId("participant")).toHaveText(["Anna", "Ben"], { timeout: 10_000 });
+  // The participant of the other collection sees only themselves.
+  await expect(carl.getByTestId("participant")).toHaveText(["Carl"]);
+
+  // The nickname survives a reload in the same browser session.
+  await carl.reload();
+  await expect(carl.getByTestId("me")).toContainText("Carl");
+
+  // Unknown links are reported.
+  await ben.goto("/#join/00000000000000000000000000000000");
+  await ben.reload();
+  await expect(ben.getByTestId("unknown")).toBeVisible();
+});

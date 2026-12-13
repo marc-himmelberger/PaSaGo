@@ -1,0 +1,184 @@
+<script lang="ts">
+  // Participant page (PRD FR-11, FR-13, FR-32), reachable at /#join/<token>:
+  // join with a nickname, no account, then see the map of the collection.
+  import { onMount } from "svelte";
+  import maplibregl from "maplibre-gl";
+  import { Protocol } from "pmtiles";
+  import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
+
+  let { token }: { token: string } = $props();
+
+  type Info = { municipality: string; layout_name: string; day: string };
+  type Participant = { id: number; nickname: string; at_collection_point: boolean };
+  type Area = { id: number; name: string; polygon: [number, number][] };
+  type View = {
+    municipality: string;
+    day: string;
+    collection_point: { lon: number; lat: number };
+    me: { id: number; nickname: string };
+    areas: Area[];
+    participants: Participant[];
+  };
+
+  // The nickname belongs to the browser session (tab), not to a person.
+  const sessionKey = $derived(`pasago-session-${token}`);
+
+  let info = $state<Info | null>(null);
+  let unknown = $state(false);
+  let nickname = $state("");
+  let error = $state("");
+  let view = $state<View | null>(null);
+  let mapElement = $state<HTMLDivElement>();
+  let mapReady = $state(false);
+  let pieceCount = $state(0);
+  let map: maplibregl.Map | undefined;
+
+  const headers = () => ({ "X-Session": sessionStorage.getItem(sessionKey) ?? "" });
+
+  async function loadView(): Promise<boolean> {
+    const res = await fetch(`/api/collections/${token}`, { headers: headers() });
+    if (!res.ok) return false;
+    view = await res.json();
+    return true;
+  }
+
+  async function join(event: Event) {
+    event.preventDefault();
+    error = "";
+    const res = await fetch(`/api/join/${token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nickname }),
+    });
+    if (res.status === 409) return (error = "Dieser Spitzname ist in dieser Sammlung schon vergeben.");
+    if (!res.ok) return (error = "Beitreten nicht möglich. Bitte einen Spitznamen mit 1 bis 40 Zeichen wählen.");
+    sessionStorage.setItem(sessionKey, (await res.json()).session);
+    await loadView();
+  }
+
+  function polygonFeature(area: Area, index: number) {
+    return {
+      type: "Feature",
+      properties: { color: areaColor(index) },
+      geometry: { type: "Polygon", coordinates: [[...area.polygon, area.polygon[0]]] },
+    };
+  }
+
+  async function drawMap(current: View) {
+    const protocol = new Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+    const m = new maplibregl.Map({
+      container: mapElement!,
+      style: baseMapStyle(`${location.origin}/tiles/musterhausen.pmtiles`),
+      center: [current.collection_point.lon, current.collection_point.lat],
+      zoom: 15,
+      maxZoom: 22,
+    });
+    map = m;
+    m.on("load", async () => {
+      const pieces = await (
+        await fetch(`/api/collections/${token}/pieces`, { headers: headers() })
+      ).json();
+      m.addSource("areas", {
+        type: "geojson",
+        data: { type: "FeatureCollection", features: current.areas.map(polygonFeature) } as never,
+      });
+      m.addLayer({
+        id: "areas-fill",
+        type: "fill",
+        source: "areas",
+        paint: { "fill-color": ["get", "color"], "fill-opacity": 0.12 },
+      });
+      m.addSource("pieces", { type: "geojson", data: pieces });
+      for (const layer of pieceLayers()) m.addLayer(layer);
+      new maplibregl.Marker({ color: "#222" })
+        .setLngLat([current.collection_point.lon, current.collection_point.lat])
+        .addTo(m);
+      pieceCount = pieces.features.length;
+      mapReady = true;
+    });
+  }
+
+  onMount(() => {
+    let timer: ReturnType<typeof setInterval> | undefined;
+    (async () => {
+      const res = await fetch(`/api/join/${token}`);
+      if (!res.ok) return (unknown = true);
+      info = await res.json();
+      await loadView();
+      timer = setInterval(loadView, 5000);
+    })();
+    return () => {
+      clearInterval(timer);
+      map?.remove();
+      maplibregl.removeProtocol("pmtiles");
+    };
+  });
+
+  // The map is created once the participant is in (the element exists then).
+  $effect(() => {
+    if (view && mapElement && !map) drawMap(view);
+  });
+
+  const atCollectionPoint = $derived(view?.participants.filter((p) => p.at_collection_point) ?? []);
+</script>
+
+{#if unknown}
+  <main>
+    <h1>Link ungültig</h1>
+    <p data-testid="unknown">Diese Sammlung gibt es nicht. Bitte den Beitrittslink prüfen.</p>
+  </main>
+{:else if !info}
+  <main><p>Lädt …</p></main>
+{:else if !view}
+  <main>
+    <h1>{info.municipality}</h1>
+    <p data-testid="collection-info">Sammlung vom {info.day} ({info.layout_name})</p>
+    <form onsubmit={join}>
+      <label>Spitzname <input bind:value={nickname} data-testid="nickname" maxlength="40" autocomplete="off" /></label>
+      <button type="submit">Beitreten</button>
+    </form>
+    <p class="notice" data-testid="location-notice">
+      Die Positionen der Fahrzeuge werden mit allen Teilnehmern dieser Sammlung geteilt. Es werden nur
+      Spitznamen gespeichert, keine echten Namen oder E-Mail-Adressen.
+    </p>
+    <p class="error" data-testid="join-error">{error}</p>
+  </main>
+{:else}
+  <div
+    class="map"
+    bind:this={mapElement}
+    data-testid="map"
+    data-ready={mapReady}
+    data-pieces={pieceCount}
+  ></div>
+  <aside class="panel">
+    <p data-testid="me">Du bist <strong>{view.me.nickname}</strong></p>
+    <h2>Am Sammelplatz</h2>
+    <ul data-testid="participants">
+      {#each atCollectionPoint as p (p.id)}
+        <li data-testid="participant">{p.nickname}</li>
+      {/each}
+    </ul>
+    <ul class="legend">
+      {#each STATUSES as status (status.id)}
+        <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>
+      {/each}
+    </ul>
+  </aside>
+{/if}
+
+<style>
+  main { max-width: 28rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
+  label { display: block; margin-bottom: 0.5rem; }
+  input { width: 100%; box-sizing: border-box; font-size: 1.1rem; padding: 0.4rem; }
+  button { font-size: 1.1rem; padding: 0.4rem 1rem; }
+  .notice { font-size: 0.9rem; color: #444; }
+  .error { color: #b00020; min-height: 1.2em; }
+  .map { position: fixed; inset: 0; }
+  .panel { position: fixed; top: 0.5rem; right: 0.5rem; z-index: 1; background: white; padding: 0.4rem 0.8rem; border-radius: 4px; font-family: system-ui, sans-serif; max-width: 14rem; }
+  .panel h2 { font-size: 1rem; margin: 0.5rem 0 0.2rem; }
+  .panel ul { margin: 0; padding-left: 1.2rem; }
+  .legend { list-style: none; padding: 0 !important; margin-top: 0.5rem !important; }
+  .swatch { display: inline-block; width: 1.6rem; height: 0.35rem; margin-right: 0.5rem; vertical-align: middle; border-radius: 2px; }
+</style>
