@@ -42,15 +42,15 @@ test("participants join two parallel collections by link and only see their own"
   await page.getByRole("button", { name: "Anmelden" }).click();
   const municipality = page.getByTestId("municipality").filter({ hasText: "Musterhausen" });
   await municipality.getByTestId("collection-layout").selectOption({ label: "Verein fuer Sammlungen" });
-  await municipality.getByTestId("collection-day").fill("2027-05-08");
+  await municipality.getByTestId("collection-day").fill("2099-05-08");
   await municipality.getByRole("button", { name: "Sammlung anlegen" }).click();
-  const joinLink = municipality.getByTestId("join-link");
+  const joinLink = municipality.getByTestId("collection").filter({ hasText: "Verein fuer Sammlungen" }).getByTestId("join-link");
   await expect(joinLink).toHaveCount(1);
   const firstPath = new URL((await joinLink.textContent())!).hash;
 
   // A second collection on the same day.
   const second = await (
-    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-05-08" } })
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2099-05-08" } })
   ).json();
 
   // The join page tells about location sharing before a nickname is chosen.
@@ -75,6 +75,25 @@ test("participants join two parallel collections by link and only see their own"
   // The nickname survives a reload in the same browser session.
   await carl.reload();
   await expect(carl.getByTestId("me")).toContainText("Carl");
+
+  // The admin closes the first collection early (FR-9): participants keep viewing, nobody can join.
+  const firstCollection = municipality
+    .getByTestId("collection")
+    .filter({ has: page.locator(`a[href="/${firstPath}"]`) });
+  await expect(firstCollection.getByTestId("collection-state")).toHaveText("Offen");
+  await firstCollection.getByTestId("close-now").click();
+  await expect(firstCollection.getByTestId("collection-state")).toHaveText("Geschlossen");
+  await expect(annaPage.getByTestId("closed-banner")).toBeVisible({ timeout: 10_000 });
+  await expect(annaPage.getByTestId("participant")).toHaveText(["Anna", "Ben"]);
+  const late = await browser.newContext({ baseURL: DEMO_URL });
+  const latePage = await late.newPage();
+  await latePage.goto(`/${firstPath}`);
+  await expect(latePage.getByTestId("closed-notice")).toBeVisible();
+  await latePage.getByTestId("nickname").fill("Dora");
+  await latePage.getByRole("button", { name: "Beitreten" }).click();
+  await expect(latePage.getByTestId("join-error")).toContainText("geschlossen");
+  // The other collection is not affected.
+  await expect(carl.getByTestId("closed-banner")).toHaveCount(0);
 
   // Unknown links are reported.
   await ben.goto("/#join/00000000000000000000000000000000");

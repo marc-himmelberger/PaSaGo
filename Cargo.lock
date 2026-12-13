@@ -213,6 +213,8 @@ name = "domain"
 version = "0.0.0"
 dependencies = [
  "geo",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

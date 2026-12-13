@@ -6,15 +6,17 @@
   import { Protocol } from "pmtiles";
   import { preloadBaseMap } from "./mapCache";
   import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
+  import Vehicles from "./Vehicles.svelte";
 
   let { token }: { token: string } = $props();
 
-  type Info = { municipality: string; layout_name: string; day: string };
+  type Info = { municipality: string; layout_name: string; day: string; closed: boolean };
   type Participant = { id: number; nickname: string; at_collection_point: boolean };
   type Area = { id: number; name: string; polygon: [number, number][] };
   type View = {
     municipality: string;
     day: string;
+    closed: boolean;
     collection_point: { lon: number; lat: number };
     me: { id: number; nickname: string };
     areas: Area[];
@@ -57,6 +59,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ nickname }),
     });
+    if (res.status === 403) return (error = "Diese Sammlung ist geschlossen. Beitreten ist nicht mehr möglich.");
     if (res.status === 409) return (error = "Dieser Spitzname ist in dieser Sammlung schon vergeben.");
     if (!res.ok) return (error = "Beitreten nicht möglich. Bitte einen Spitznamen mit 1 bis 40 Zeichen wählen.");
     sessionStorage.setItem(sessionKey, (await res.json()).session);
@@ -141,8 +144,6 @@
       drawMap(view);
     }
   });
-
-  const atCollectionPoint = $derived(view?.participants.filter((p) => p.at_collection_point) ?? []);
 </script>
 
 {#if unknown}
@@ -156,6 +157,9 @@
   <main>
     <h1>{info.municipality}</h1>
     <p data-testid="collection-info">Sammlung vom {info.day} ({info.layout_name})</p>
+    {#if info.closed}
+      <p data-testid="closed-notice">Diese Sammlung ist geschlossen. Beitreten ist nicht mehr möglich.</p>
+    {/if}
     <form onsubmit={join}>
       <label>Spitzname <input bind:value={nickname} data-testid="nickname" maxlength="40" autocomplete="off" /></label>
       <button type="submit">Beitreten</button>
@@ -179,13 +183,17 @@
     data-roads={roads}
   ></div>
   <aside class="panel">
+    {#if view.closed}
+      <p class="closed" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
+    {/if}
     <p data-testid="me">Du bist <strong>{view.me.nickname}</strong></p>
-    <h2>Am Sammelplatz</h2>
-    <ul data-testid="participants">
-      {#each atCollectionPoint as p (p.id)}
-        <li data-testid="participant">{p.nickname}</li>
-      {/each}
-    </ul>
+    <Vehicles
+      {token}
+      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      me={view.me.id}
+      participants={view.participants}
+      refresh={loadView}
+    />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
         <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>
@@ -200,10 +208,10 @@
   input { width: 100%; box-sizing: border-box; font-size: 1.1rem; padding: 0.4rem; }
   button { font-size: 1.1rem; padding: 0.4rem 1rem; }
   .notice { font-size: 0.9rem; color: #444; }
+  .closed { font-weight: bold; color: #b00020; margin: 0 0 0.4rem; }
   .error { color: #b00020; min-height: 1.2em; }
   .map { position: fixed; inset: 0; }
-  .panel { position: fixed; top: 0.5rem; right: 0.5rem; z-index: 1; background: white; padding: 0.4rem 0.8rem; border-radius: 4px; font-family: system-ui, sans-serif; max-width: 14rem; }
-  .panel h2 { font-size: 1rem; margin: 0.5rem 0 0.2rem; }
+  .panel { position: fixed; top: 0.5rem; right: 0.5rem; z-index: 1; background: white; padding: 0.4rem 0.8rem; border-radius: 4px; font-family: system-ui, sans-serif; max-width: 16rem; max-height: calc(100vh - 1rem); overflow-y: auto; }
   .panel ul { margin: 0; padding-left: 1.2rem; }
   .legend { list-style: none; padding: 0 !important; margin-top: 0.5rem !important; }
   .swatch { display: inline-block; width: 1.6rem; height: 0.35rem; margin-right: 0.5rem; vertical-align: middle; border-radius: 2px; }
