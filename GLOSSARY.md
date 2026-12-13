@@ -173,6 +173,10 @@ _Avoid_: Test mode, simulation
 A vehicle whose position source is the keyboard simulator instead of a real device. It reports positions through the position source interface like a real one. Only exists in demo mode.
 _Avoid_: Fake vehicle, bot, dummy
 
+**Script interface** (Skript-Schnittstelle):
+`window.pasagoScript` in demo builds: lets automated tests drive a simulated vehicle (keys, jump, ticks instead of the clock) like the keyboard does. Everything else a user does is done on the normal page.
+_Avoid_: Test hook, backdoor, automation API
+
 **Position Noise** (Positionsrauschen):
 The random inaccuracy the simulator adds to the true position of a simulated vehicle, as real GPS does. It is reproducible: the same seed gives the same noise.
 _Avoid_: Jitter, error
