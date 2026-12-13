@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use crate::store::{Collection, JoinOutcome, Participant, Store, StoreError};
 use crate::token::random_hex;
 
-type SharedStore = Arc<Mutex<Store>>;
+pub(crate) type SharedStore = Arc<Mutex<Store>>;
 
 /// Longest nickname, in characters.
 pub const NICKNAME_MAX_CHARS: usize = 40;
@@ -35,7 +35,7 @@ pub fn router(store: SharedStore) -> Router {
         .with_state(store)
 }
 
-enum ApiError {
+pub(crate) enum ApiError {
     NotFound,
     BadRequest,
     Unauthorized,
@@ -62,16 +62,16 @@ impl From<StoreError> for ApiError {
     }
 }
 
-fn lock(store: &SharedStore) -> Result<std::sync::MutexGuard<'_, Store>, ApiError> {
+pub(crate) fn lock(store: &SharedStore) -> Result<std::sync::MutexGuard<'_, Store>, ApiError> {
     store.lock().map_err(|_| ApiError::Internal)
 }
 
-fn find(store: &Store, token: &str) -> Result<Collection, ApiError> {
+pub(crate) fn find(store: &Store, token: &str) -> Result<Collection, ApiError> {
     store.collection_by_token(token)?.ok_or(ApiError::NotFound)
 }
 
 /// The participant behind the `X-Session` header, within this collection only.
-fn authenticate(
+pub(crate) fn authenticate(
     store: &Store,
     headers: &HeaderMap,
     collection: &Collection,
@@ -144,7 +144,7 @@ async fn collection(
             json!({ "id": a.id, "name": a.name, "polygon": polygon })
         })
         .collect();
-    // Everyone is at the collection point until vehicles and positions exist.
+    // Who is actually at the collection point follows from the operation log (vehicles); `at_collection_point` here is not used by the web page.
     let participants: Vec<Value> = store
         .participants(c.id)?
         .into_iter()

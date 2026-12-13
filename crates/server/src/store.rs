@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS piece_area (
 ";
 
 mod markings;
+mod oplog;
+pub use oplog::AppendOutcome;
 pub use markings::{EditOutcome, LayoutPiece};
 
 /// Storage error.
@@ -164,6 +166,7 @@ impl Store {
         conn.execute_batch(SCHEMA)?;
         conn.execute_batch(markings::SCHEMA)?;
         conn.execute_batch(collections::SCHEMA)?;
+        conn.execute_batch(oplog::SCHEMA)?;
         Ok(Self { conn })
     }
 

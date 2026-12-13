@@ -43,7 +43,7 @@ test("participants join two parallel collections by link and only see their own"
   await municipality.getByTestId("collection-layout").selectOption({ label: "Verein fuer Sammlungen" });
   await municipality.getByTestId("collection-day").fill("2027-05-08");
   await municipality.getByRole("button", { name: "Sammlung anlegen" }).click();
-  const joinLink = municipality.getByTestId("join-link");
+  const joinLink = municipality.getByTestId("collection").filter({ hasText: "Verein fuer Sammlungen" }).getByTestId("join-link");
   await expect(joinLink).toHaveCount(1);
   const firstPath = new URL((await joinLink.textContent())!).hash;
 

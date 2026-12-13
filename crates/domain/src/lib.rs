@@ -3,6 +3,8 @@
 //! Pure Rust without I/O. It runs natively on the server and as WASM in the
 //! browser (see ADR 0001). Terms follow `GLOSSARY.md`.
 
+pub mod oplog;
+
 /// Streets up to this length are a single piece (PRD FR-2).
 pub const SINGLE_PIECE_MAX_LENGTH_M: f64 = 20.0;
 
