@@ -42,20 +42,7 @@ PaSaGo is a shared, map-based coordination tool, used in a phone browser without
 
 ## 4. Glossary
 
-| Term | Definition |
-|---|---|
-| **Municipality** (Gemeinde) | A political municipality. Permanent entity that holds the street data, the areas and street markings. Maintained by a Platform Admin. |
-| **Collection** (Sammlung) | One collection day in exactly one municipality. Gets a snapshot of the municipality's setup when created. Has exactly one collection point. Closes automatically at the end of the day. |
-| **Area** (Gebiet) | A part of the municipality, defined by a polygon. Typically 4–6 per municipality. |
-| **Street Section** (Strassenabschnitt) | A street between two intersections. The group that is ticked off manually. |
-| **Piece** (Stück) | Smallest unit with a status. A street of up to 20 m is one piece; a longer street is divided automatically into equal pieces of about 10 m. |
-| **Half** | At a border street between two areas, a piece has two halves (one per street side), each belonging to one area. Everywhere else a piece covers both street sides. |
-| **Vehicle** (Fahrzeug) | A team with one tracking device. Has a team name and an icon, and a mode: Collect or Control. |
-| **Collection Point** (Sammelplatz) | Where bundles are unloaded. Participants who join without choosing a vehicle are automatically at the collection point (implicit unloading team). It is not a separate option to choose. |
-| **Participant** | Anyone who joined a collection via the join link, identified by a nickname per browser session. |
-| **Platform Admin** | Operator who sets up municipalities, areas and collections. |
-| **Collected / Controlled** | Piece statuses (see 7.4). |
-| **Demo mode** | A collection with simulated, keyboard-steered vehicles on the fictional demo municipality. Doubles as an interactive demo and as the basis for automated end-to-end tests. |
+Definitions of all domain terms (with the canonical German UI terms) are maintained in [GLOSSARY.md](../../GLOSSARY.md). This PRD uses those terms exactly.
 
 ## 5. Roles and Access
 
@@ -63,7 +50,7 @@ There are **no user accounts**.
 
 | Role | Access | Capabilities |
 |---|---|---|
-| Platform Admin | Protected admin access (mechanism decided later) | Maintain municipalities, areas and street markings; create collections; close a collection earlier or later than automatic closing. |
+| Platform Admin | Protected by a static shared password configured by the operator outside the repository | Maintain municipalities, areas and street markings; create collections; close a collection earlier or later than automatic closing. |
 | Participant | Collection join link, nickname per browser session | Everything else: choose vehicle, claim area, start/stop, mark, undo, view. |
 
 A "collection lead" role is possible later (see 11) but is not part of the MVP. All participants are equal; every action is logged with nickname and time.
@@ -73,16 +60,16 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 ### Setup (Platform Admin)
 1. As a Platform Admin, I want to select a municipality and load its streets from public map data, so that I do not have to draw streets by hand.
 2. As a Platform Admin, I want the streets to be divided automatically into pieces, so that I never have to split streets manually.
-3. As a Platform Admin, I want to draw a polygon per area, so that all pieces inside it belong to that area.
+3. As a Platform Admin, I want to draw a polygon per area within an area layout, so that all pieces inside it belong to that area.
 4. As a Platform Admin, I want to assign border pieces individually, and to give each side of a border street to a different area, so that boundaries along streets match how teams actually work.
-5. As a Platform Admin, I want to mark streets as "no house entrances", "not relevant" or "not drivable", so that they do not count towards progress.
-6. As a Platform Admin, I want to create a collection for a municipality with a date and a collection point, so that volunteers have something to join.
-7. As a Platform Admin, I want a collection to get a snapshot of the municipality setup, so that later changes do not affect a running collection.
+5. As a Platform Admin, I want to mark streets in an area layout as "no house entrances", "not relevant" or "not drivable", so that they do not count towards progress.
+6. As a Platform Admin, I want to create a collection for a municipality with an area layout, a date and a collection point, so that volunteers have something to join.
+7. As a Platform Admin, I want a collection to get a snapshot of its area layout, so that later changes do not affect a running collection.
 8. As a Platform Admin, I want to share a single join link, so that volunteers can join without registration.
 9. As a Platform Admin, I want a collection to close automatically at the end of the day, so that I do not have to remember to close it.
 10. As a Platform Admin, I want to close a collection manually, so that I can end it earlier or react to problems.
 11. As a Platform Admin, I want closed collections to remain viewable together with their tracks, so that results can be reviewed later.
-12. As a Platform Admin, I want to be able to delete a collection and its tracks (optional function), so that I can clean up if needed.
+12. As a Platform Admin, I want to keep several area layouts per municipality (e.g. one per association), and to export and import a layout, so that I can keep backups, reuse layouts elsewhere and delete layouts that are no longer needed.
 
 ### Joining and teams (Participants)
 13. As a participant, I want to join via a link, choose a nickname and start immediately, so that I need no account or introduction.
@@ -119,7 +106,7 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 38. As a participant, I want to see the vehicles that do not use GPS in the vehicle list, so that the team picture is complete.
 39. As a participant, I want an overall progress bar (controlled / collected / open) always visible, so that I see at a glance whether everything is done.
 40. As a participant, I want a per-area progress bar, so that I see which areas are done.
-41. As a participant, I want an area ranking in the overflow menu, so that I can see the progress of the claimed areas without it cluttering the main screen.
+41. As a participant, I want an area ranking in the overflow menu, so that I can see the progress of all areas, and which vehicle works where, without it cluttering the main screen.
 
 ### Correction and traceability
 42. As a participant, I want a history of my own changes in a menu, so that I can see what I did.
@@ -151,23 +138,27 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 **FR-2** Piece division is automatic: a street up to 20 m is one piece; a longer street is divided into equal pieces of about 10 m.
 - AC: Given a 100 m street, then it has 10 pieces of equal length. Given an 18 m street, then it has 1 piece. Given a 25 m street, then it has pieces of roughly 10 m (equal length, not leaving a tiny remainder).
 
-**FR-3** The Platform Admin defines areas by drawing polygons; all pieces within a polygon belong to the area. Border pieces can be reassigned individually.
+**FR-3** The Platform Admin defines the areas of an area layout by drawing polygons; all pieces within a polygon belong to the area. Border pieces can be reassigned individually.
 - AC: Given a polygon, when it is saved, then every piece inside it belongs to that area and the area is shown on the map.
 - AC: Given a piece on the boundary, when the admin reassigns it, then it belongs to the chosen area only.
 
 **FR-4** Where an area boundary runs along a street, the two sides can belong to different areas (two halves).
 - AC: Given a border street, when its halves are assigned to areas A and B, then each half counts only for its area's progress.
 
-**FR-5** Street sections can be marked "no house entrances", "not relevant" or "not drivable". Marked pieces are excluded from progress and cannot be collected or controlled.
+**FR-5** Within an area layout, street sections can be marked "no house entrances", "not relevant" or "not drivable". Marked pieces are excluded from progress and cannot be collected or controlled.
 - AC: Given an excluded street, then it is shown differently on the map and its length is not counted in any progress bar.
 
 **FR-6** Setup is only possible for Platform Admins.
 - AC: Given a participant link, then no setup function is reachable.
 
+**FR-6a** A municipality can have several **area layouts** (e.g. "Gemeinde (Verein A)" and "Gemeinde (Verein B)"). Each layout has a name and contains its own areas, border-street halves and street markings. The Platform Admin can create, rename and delete layouts. Deleting a layout does not affect any collection.
+- AC: Given two layouts of one municipality, then changes in one do not change the other.
+- AC: Given a layout that was used for collections, when it is deleted, then those collections remain unchanged and viewable.
+
 ### 7.2 Collections **[MVP]**
 
-**FR-7** A Platform Admin creates a collection for exactly one municipality and one day, with one collection point. The collection copies a snapshot of the municipality's areas and markings.
-- AC: Given a changed municipality setup, then already created collections remain unchanged.
+**FR-7** A Platform Admin creates a collection for exactly one municipality, one area layout and one day, with one collection point. A collection uses exactly one layout, and cannot combine several. The collection copies a snapshot of that layout's areas and markings.
+- AC: Given a changed or deleted area layout, then already created collections remain unchanged.
 
 **FR-8** Each collection has its own join link. Parallel collections do not influence each other.
 - AC: Given two collections on the same day, then participants, vehicles, progress and positions of one are not visible in the other.
@@ -175,7 +166,12 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 **FR-9** A collection closes automatically at the end of its day. The Platform Admin may close it earlier or later. A closed collection is read-only and remains viewable including GPS tracks.
 - AC: Given a closed collection, then no marking, claiming or undo is possible and all data remains viewable.
 
-**FR-10** A Platform Admin may optionally delete a collection and its tracks.
+**FR-10** A Platform Admin can export an area layout (areas, border-street halves, street markings) in an open, documented format. Collections and their tracks are kept permanently; there is no deletion function.
+- AC: Given a configured area layout, when the admin exports it, then the export contains every area, the assignment of pieces and halves to areas, and all street markings, and can be read without PaSaGo.
+
+**FR-10a** A Platform Admin can import an export created by PaSaGo into a municipality. The import always **adds a new area layout** and never replaces or changes an existing one; deleting a layout is a separate action (FR-6a). Existing and past collections are not affected. Import of other formats (e.g. swisstopo) is not supported.
+- AC: Given an exported area layout, when it is imported, then a new layout exists whose areas, assignments of pieces and halves and street markings are identical to the original.
+- AC: Given a municipality that already has layouts, when an import is done, then all existing layouts remain unchanged.
 
 ### 7.3 Joining, vehicles and areas **[MVP]**
 
@@ -204,13 +200,19 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 **FR-19** An area is considered "finished" when its bar is full; this is a derived display, not a separate state or gate.
 
-**FR-20** The ranking of areas by progress (with claiming vehicle) is shown in the overflow menu, not on the main screen. It ranks completion, not speed.
+**FR-20** The ranking lists **all** areas by progress, optionally with the claiming vehicle(s) (team name and icon) where an area is claimed. It is shown in the overflow menu, not on the main screen. It ranks completion, not speed.
 
 ### 7.5 Recording progress **[MVP]**
 
-**FR-21 GPS marking.** Between Start and Stop, pieces that the vehicle's track sufficiently covers are marked immediately for everyone. The coverage threshold is fixed (value defined later). Start/Stop only controls marking, not position sharing.
-- AC: Given a vehicle in Collect mode between Start and Stop, when it drives along a street, then the covered open pieces become Collected for all participants without further input.
+**FR-21 GPS marking.** Between Start and Stop, the positions reported by a vehicle's device are connected into one continuous track, so that gaps between position reports do not leave holes. Each position is snapped to the street within the range of normal GPS error, and the track is interpreted as a drive along connected streets. A piece is marked immediately for everyone once **at least 50 % of its length** has measurably been driven. This also applies to the first and last piece of a drive: they are marked by the share actually driven. Single implausible positions are ignored, so that impossible jumps do not mark streets. A position is implausible if reaching it from the previous plausible position along the street network would require more than the maximum plausible speed of **60 km/h**; the distance that counts is the way along the streets, not the straight line. Start/Stop only controls marking, not position sharing.
+- AC: Given a vehicle in Collect mode between Start and Stop, when it drives along a street, then every open piece it drives at least half of becomes Collected for all participants without further input.
 - AC: Given a vehicle that has not pressed Start, when it drives, then no piece changes.
+- AC: Given a gap of several seconds between two position reports on a straight street, then the pieces in between are still marked.
+- AC: Given the drive begins in the middle of a piece, when less than half of that piece was driven, then it stays Open.
+- AC: Given a single reported position far off the street that implies an impossible speed, then it is ignored and marks nothing.
+- AC: Given a position that is close in a straight line but would require driving 100 m along the street, 20 m sideways and 100 m back within the time between two reports, then it is ignored because the road distance makes the speed impossible.
+- AC: Given positions with normal GPS inaccuracy around a street, then they are snapped to that street and mark its pieces.
+- AC: Given a vehicle passing a parallel street without driving it, then no piece of the parallel street is marked.
 
 **FR-22 Control mode.** A vehicle chooses Collect or Control per run. In Control mode, driving over a **Collected** piece sets it to **Controlled**; Open pieces stay Open.
 - AC: Given a vehicle in Control mode, when it drives over an Open piece, then the piece stays Open.
@@ -265,8 +267,9 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 ### 7.10 Demo mode **[MVP]**
 
-**FR-41** A collection can run in **demo mode**: it uses only the fictional demo municipality, and vehicles can be simulated without real GPS devices. A simulated vehicle is steered interactively with the keyboard (e.g. WASD) and produces the same effects as a real vehicle's GPS track (live position, marking between Start and Stop, Collect and Control mode).
+**FR-41** A collection can run in **demo mode**: it uses only the fictional demo municipality, and vehicles can be simulated without real GPS devices. A simulated vehicle is steered interactively with the keyboard (e.g. WASD) and produces the same effects as a real vehicle's GPS track (live position, marking between Start and Stop, Collect and Control mode). The simulation can add random inaccuracies to the true position, as real GPS does, so that snapping and the rejection of implausible positions can be tested.
 - AC: Given a demo collection, when a user steers a simulated vehicle along a street between Start and Stop, then the covered pieces become Collected for all participants exactly as with a real GPS track.
+- AC: Given a simulated vehicle with random GPS inaccuracy driving along a street, then the street's pieces are still marked correctly, and a deliberately injected impossible jump marks nothing.
 - AC: Given two browser windows in the same demo collection, then a simulated vehicle moved in one is visible live in the other.
 
 **FR-42** Everything a user can do interactively in demo mode can also be driven by scripts, so that automated end-to-end tests can play through a complete collection (joining, vehicles, claiming, GPS driving, manual marking, control drives, undo, offline phases, closing) without manual input.
@@ -284,7 +287,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 | NFR-3 | **Latency.** Markings and positions of one participant appear for the others typically within a few seconds when online. |
 | NFR-4 | **Usability.** Volunteers join and understand the map within 1 minute without instructions. Main actions (Start/Stop, tick street) need one tap. Large controls, readable in sunlight. |
 | NFR-5 | **Driver safety.** The driver does not have to operate the phone while driving: GPS marking is automatic; manual ticking is for passengers or at standstill. |
-| NFR-6 | **Privacy.** Only nicknames and vehicle tracks are stored; no real names or e-mail addresses. Tracks belong to a vehicle, not a person. A notice about location sharing is shown at join. Retention period for tracks is defined later; deletion by the Platform Admin is optional. |
+| NFR-6 | **Privacy.** Only nicknames and vehicle tracks are stored; no real names or e-mail addresses. Tracks belong to a vehicle, not a person. A notice about location sharing is shown at join. Tracks are kept permanently; there is no deletion function. |
 | NFR-7 | **Language and region.** UI in German (Swiss spelling, no "ß"); Switzerland only in the MVP. |
 | NFR-8 | **Data attribution.** The map shows the attribution required by its open-data license (OpenStreetMap). |
 | NFR-9 | **Public repository.** The repository contains no real personal, location or access data; demo data uses a fictional municipality. License: MIT. |
@@ -295,7 +298,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 | Priority | Function |
 |---|---|
 | MVP | Shared map with streets divided into pieces |
-| MVP | Municipality setup by Platform Admin (import, area polygons, border halves, exclusions) |
+| MVP | Municipality and area layout setup by Platform Admin (street import, several layouts per municipality, area polygons, border halves, exclusions, export and import of layouts) |
 | MVP | Collections: create, join by link, automatic closing, snapshot of setup |
 | MVP | Vehicles with team name and icon, claim an area |
 | MVP | Live positions of vehicles |
@@ -309,7 +312,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 ## 10. Success Criteria (MVP)
 
 Measured in a real pilot collection:
-1. A Platform Admin creates a collection in under 10 minutes (municipality already set up).
+1. A Platform Admin creates a collection in under 10 minutes (municipality and area layout already set up).
 2. Participants join by link in under a minute without explanation.
 3. After the collection, every relevant street piece is either Collected or visibly still Open; the association confirms that nothing was forgotten that was forgotten before.
 4. The association would use PaSaGo again for the next collection.
@@ -318,23 +321,23 @@ Measured in a real pilot collection:
 
 | Item | Note |
 |---|---|
-| Collection lead role | Only if the flat model turns out to be insufficient. |
+| Collection lead role | Not in the tool, unless it turns out to be necessary. |
 | "Deliberately left" pins | A marker with a reason (loose in box or bag, not bundled / tape, wrong material, too heavy, other). Control drives skip these. Reasons come from the municipal rules (see 13). |
 | Automatic route suggestions | |
 | Optimising the area division | |
 | Statistics and analysis of past collections, hot spots | GPS tracks are stored in the MVP but not analysed. |
-| Import of existing area data (swisstopo, GeoJSON) | To be decided. |
+| Import of external area data (e.g. swisstopo) | Dropped: areas are defined in PaSaGo itself because of the border-street logic. Export and import of PaSaGo's own format are in the MVP (FR-10, FR-10a). |
 | "Jump to the next open piece" | |
-| Retention period and deletion rules for tracks | |
+| Deleting collections and tracks | Not planned: data is kept permanently. (Area layouts can be deleted, FR-6a.) |
 | Multiple languages / outside Switzerland | |
 | Native apps, user accounts, multi-organisation management | |
-| Duplicating a collection | Not needed: a new collection copies the current municipality setup. |
+| Duplicating a collection | Not needed: a new collection copies the chosen area layout. |
 | Full offline operation | |
 | Demo mode in production (e.g. for presentations to municipalities) | MVP: local and tests only. |
 
 ## 12. Product Decisions Summary
 
-- Hierarchy: Municipality → Collection (one day) → Areas → Street Sections → Pieces.
+- Hierarchy: Municipality → Area Layouts (several) → Areas → Street Sections → Pieces. A Collection (one day) belongs to a municipality and uses exactly one area layout.
 - One collection point per collection; unloading team is implicit.
 - No accounts; nicknames per browser session; Platform Admin plus equal participants.
 - Streets imported from public map data; pieces by automatic division; progress by length.
@@ -362,19 +365,17 @@ Only the sections about paper collection were read; the Oberrohrdorf regulation 
 - **Prior art:** none (new product).
 - Test data uses a fictional municipality only.
 
-## 15. Assumptions (please review)
+## 15. Assumptions and Decisions
 
-1. The GPS coverage threshold is fixed and will be set later (value open).
+1. A piece is marked by GPS once at least 50 % of its length has been driven; the value is fixed and may be tuned after the pilot. The maximum plausible speed is 60 km/h, measured along the street network. Positions are snapped to the street within normal GPS error; the exact snapping distance is a tuning parameter, set during testing with the demo mode's simulated inaccuracy and real test drives.
 2. Without accounts, a participant who clears browser data loses access to their own history.
-3. The Platform Admin access mechanism (password or secret link) is decided later.
-4. For the pilot, the municipality setup is done by the Platform Admin before the collection day.
+3. Platform Admin access is a static shared password, configured by the operator outside the repository.
+4. For the pilot, the municipality and its area layout are set up by the Platform Admin before the collection day.
 5. A vehicle device may send positions as soon as its owner enables location sharing after joining.
-6. The ranking of areas is only shown for areas with a claim; unclaimed areas appear with their progress and no vehicle.
+6. The ranking shows all areas with their progress, optionally with the claiming vehicles; unclaimed areas appear without a vehicle.
+7. Street markings ("not relevant" etc.) belong to an area layout, not to the municipality, so that associations do not influence each other.
+8. Areas are defined in PaSaGo itself (no import of external area data), so that border-street logic is handled consistently.
 
 ## 16. Open Items
 
-- Value of the GPS coverage threshold.
-- Retention period for tracks; whether deletion is offered at all.
-- Access mechanism for the Platform Admin.
-- Import of existing area data (swisstopo and similar).
-- Whether a collection lead role is needed after the pilot.
+None at the moment.

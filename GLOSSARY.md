@@ -1,0 +1,94 @@
+# PaSaGo
+
+PaSaGo coordinates paper collections (Papiersammlungen) in Swiss municipalities on one shared map. Volunteer teams see which streets are done, where vehicles are, and which areas still need collecting or controlling.
+
+## Language
+
+### Places and structure
+
+**Municipality** (Gemeinde):
+A political municipality with its permanent street data and one or more area layouts.
+_Avoid_: Town, village, Ort
+
+**Area Layout** (Gebietsaufteilung):
+A named division of a municipality into areas, with its own border halves and street markings, e.g. one per association. A municipality can have several.
+_Avoid_: Setup, configuration, plan
+
+**Collection** (Sammlung):
+One collection day in exactly one municipality, using exactly one area layout, with one collection point.
+_Avoid_: Event, round, tour
+
+**Area** (Gebiet):
+A part of an area layout, defined by a polygon, that a vehicle can claim. Typically 4–6 per municipality.
+_Avoid_: Zone, district, region, route
+
+**Street Section** (Strassenabschnitt):
+A street between two intersections. The group that is ticked off manually.
+_Avoid_: Route, segment, road
+
+**Piece** (Stück):
+The smallest unit with a status: a street up to 20 m, or one of the roughly 10 m parts of a longer street.
+_Avoid_: Segment, chunk
+
+**Half** (Strassenseite):
+One street side of a piece on a border street between two areas, belonging to one of them.
+_Avoid_: Side segment
+
+**Collection Point** (Sammelplatz):
+Where bundles are unloaded; everyone not in a vehicle is automatically there as the unloading team.
+_Avoid_: Depot, base, drop-off
+
+### People and vehicles
+
+**Participant** (Teilnehmer):
+Anyone who joined a collection via its link, identified by a nickname per browser session.
+_Avoid_: User, member, volunteer
+
+**Vehicle** (Fahrzeug):
+A team with one tracking device, a team name, an icon and a mode.
+_Avoid_: Car, team (when meaning the device)
+
+**Platform Admin** (Plattform-Admin):
+The operator who sets up municipalities, areas and collections.
+_Avoid_: Admin, organiser, coordinator
+
+**Claim** (Gebiet übernehmen):
+A vehicle's informational choice of an area; it never blocks anyone from marking elsewhere.
+_Avoid_: Assignment, allocation, beanspruchen, zuweisen
+
+### Progress
+
+**Status** (Status):
+The state of a piece: Open, Collected, Controlled, or Excluded.
+
+**Collected** (gesammelt):
+A piece has been collected, by GPS or by hand; there is no separate state for traditional collection.
+_Avoid_: Done, finished, cleared
+
+**Controlled** (kontrolliert):
+A collected piece has been re-checked by a control drive.
+_Avoid_: Verified, checked
+
+**Excluded** (ausgeschlossen):
+A piece marked "no house entrances", "not relevant" or "not drivable"; it does not count towards progress.
+_Avoid_: Ignored, skipped
+
+**Progress** (Fortschritt):
+The share of relevant street length per status, shown as a three-part bar (controlled / collected / open).
+_Avoid_: Score, completion rate
+
+### Driving
+
+**Run** (Fahrt):
+One drive of a vehicle between Start and Stop, in either Collect or Control mode.
+_Avoid_: Trip, session
+
+**Collect mode** (Sammeln):
+Run mode in which driven Open pieces become Collected.
+
+**Control mode** (Kontrollieren):
+Run mode in which driven Collected pieces become Controlled; Open pieces stay Open.
+
+**Demo mode** (Demo-Modus):
+A collection with keyboard-steered simulated vehicles on the fictional demo municipality, for demos and automated tests.
+_Avoid_: Test mode, simulation

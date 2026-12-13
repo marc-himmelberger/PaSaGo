@@ -1,0 +1,36 @@
+# PaSaGo
+
+**PaSaGo – Die digitale Karte deiner Papiersammlung.**
+
+PaSaGo makes paper collections (Papiersammlungen) in Swiss municipalities simpler, better coordinated and easier to oversee. All collecting teams share one map: they see which streets are done, where the other vehicles are, and which areas still need collecting or controlling. Traditional collection without the app stays part of the system.
+
+> **Status:** Early stage. The product requirements are written; there is no implementation yet.
+
+## Features (MVP)
+
+- Shared live map with streets divided into small pieces
+- Areas that vehicles claim themselves
+- Automatic GPS marking between Start and Stop, plus manual ticking for vehicles without GPS and traditionally collected areas
+- Control drives as a separate mode, with a "controlled" status
+- Overall and per-area progress bars
+- History and undo of your own changes
+- Short offline tolerance
+- No accounts and no installation: join with a link and a nickname
+- Demo mode with keyboard-steered simulated vehicles (local and tests only)
+
+## Documentation
+
+- [Product Requirements (PRD)](docs/product/PRD.md)
+- [Glossary](GLOSSARY.md)
+
+## Getting started
+
+Not available yet.
+
+## Contributing
+
+Issues and ideas are welcome via [GitHub Issues](https://github.com/marc-himmelberger/PaSaGo/issues). Please do not add real personal, location or access data to this repository; use the fictional demo municipality for examples and tests.
+
+## License
+
+[MIT](LICENSE)
