@@ -5,6 +5,7 @@
 
 pub mod closing;
 pub mod history;
+pub mod interpretation;
 pub mod oplog;
 pub mod position;
 pub mod simulation;
