@@ -15,8 +15,8 @@ fn app(web_dir: &Path) -> Router {
 /// `server import --relation <osm relation id> --name <name> [--db <file>] [--overpass <url>]`
 ///
 /// Platform Admin function: imports the current streets of a municipality as a
-/// new street data version. Not exposed over HTTP until the admin password
-/// exists (M2).
+/// new street data version. Run locally by the operator; the HTTP equivalent
+/// is `POST /api/admin/municipalities/{id}/import` (admin password).
 fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut relation = None;
     let mut name = None;
@@ -54,12 +54,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.first().map(String::as_str) == Some("import") {
         return run_import(&args[1..]);
     }
+    // Fails clearly at start if the operator has not configured the admin password.
+    let admin_config = server::admin::AdminConfig::from_env()?;
+    let db = std::env::var("PASAGO_DB").unwrap_or_else(|_| "pasago.sqlite".to_owned());
+    let store = std::sync::Arc::new(std::sync::Mutex::new(server::store::Store::open(
+        Path::new(&db),
+    )?));
+    let source = std::sync::Arc::new(server::import::OverpassSource::new(
+        std::env::var("PASAGO_OVERPASS_URL")
+            .unwrap_or_else(|_| server::overpass::DEFAULT_ENDPOINT.to_owned()),
+    ));
+    let admin = server::admin::router(admin_config, store, source);
     let address = std::env::var("PASAGO_ADDRESS").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
     let web_dir =
         PathBuf::from(std::env::var("PASAGO_WEB_DIR").unwrap_or_else(|_| "web/dist".to_owned()));
     let listener = tokio::net::TcpListener::bind(&address).await?;
     println!("listening on {address}");
-    axum::serve(listener, app(&web_dir)).await?;
+    axum::serve(listener, app(&web_dir).nest("/api/admin", admin)).await?;
     Ok(())
 }
 
