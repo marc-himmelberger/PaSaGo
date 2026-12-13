@@ -30,9 +30,11 @@ Requires [rustup](https://rustup.rs); the pinned toolchain (`rust-toolchain.toml
 
 ```sh
 cargo test --workspace                                      # tests
-cargo run -p server                                         # server on 127.0.0.1:3000, GET /health
+PASAGO_ADMIN_PASSWORD=<secret> cargo run -p server         # server on 127.0.0.1:3000, GET /health
 cargo build -p client-wasm --target wasm32-unknown-unknown  # WASM bridge
 ```
+
+The server refuses to start without `PASAGO_ADMIN_PASSWORD`, the static password of the Platform Admin (set it in your environment, never in the repository). The admin page is at `/#admin`; its API is `/api/admin/*` and needs `Authorization: Bearer <password>`. Optional: `PASAGO_DB` (SQLite file, default `pasago.sqlite`), `PASAGO_OVERPASS_URL`. See [docs/admin-access.md](docs/admin-access.md).
 
 ### Web part and end-to-end tests
 

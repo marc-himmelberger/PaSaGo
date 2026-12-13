@@ -8,7 +8,7 @@ Notes for working on and building on the street data import (PRD FR-1, FR-1a, FR
 cargo run -p server -- import --relation <OSM relation id> --name <municipality> [--db pasago.sqlite] [--overpass <url>]
 ```
 
-Every run stores a new street data version (1, 2, 3, ...) of the municipality; existing versions are never changed. A failed or empty import stores nothing. The command is not exposed over HTTP yet: there is no admin password before M2.
+Every run stores a new street data version (1, 2, 3, ...) of the municipality; existing versions are never changed. A failed or empty import stores nothing. The same import is available to the Platform Admin over HTTP, see `docs/admin-access.md`.
 
 ## Where things live
 
