@@ -66,9 +66,11 @@ CREATE TABLE IF NOT EXISTS piece_area (
 mod layout_import;
 mod markings;
 mod oplog;
+mod positions;
 pub use layout_import::LayoutImportError;
 pub use markings::{EditOutcome, LayoutPiece};
 pub use oplog::AppendOutcome;
+pub use positions::StoredPosition;
 
 /// Storage error.
 #[derive(Debug, thiserror::Error)]
@@ -175,6 +177,7 @@ impl Store {
         conn.execute_batch(collections::SCHEMA)?;
         collections::migrate(&conn)?;
         conn.execute_batch(oplog::SCHEMA)?;
+        conn.execute_batch(positions::SCHEMA)?;
         Ok(Self {
             conn,
             clock: Arc::new(crate::clock::SystemClock),

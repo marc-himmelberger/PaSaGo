@@ -5,6 +5,7 @@
 
 pub mod closing;
 pub mod oplog;
+pub mod position;
 
 /// Streets up to this length are a single piece (PRD FR-2).
 pub const SINGLE_PIECE_MAX_LENGTH_M: f64 = 20.0;

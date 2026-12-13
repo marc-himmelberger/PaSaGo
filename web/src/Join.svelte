@@ -7,6 +7,7 @@
   import { preloadBaseMap } from "./mapCache";
   import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
+  import Positions from "./Positions.svelte";
 
   let { token }: { token: string } = $props();
 
@@ -40,6 +41,8 @@
   let mapErrors = $state(0);
   let roads = $state(0);
   let map: maplibregl.Map | undefined;
+  // Set once the map has loaded, so the position markers can be added.
+  let readyMap = $state<maplibregl.Map>();
   let drawing = false;
 
   const headers = () => ({ "X-Session": sessionStorage.getItem(sessionKey) ?? "" });
@@ -118,6 +121,7 @@
         .addTo(m);
       pieceCount = pieces.features.length;
       mapReady = true;
+      readyMap = m;
     });
   }
 
@@ -194,6 +198,7 @@
       participants={view.participants}
       refresh={loadView}
     />
+    <Positions {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} map={readyMap} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
         <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>
