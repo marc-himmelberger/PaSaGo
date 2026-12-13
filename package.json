@@ -1,0 +1,10 @@
+{
+  "name": "pasago",
+  "private": true,
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "build:web": "pnpm --filter web build",
+    "dev:web": "pnpm --filter web dev",
+    "test:e2e": "pnpm --filter e2e test"
+  }
+}
