@@ -70,10 +70,7 @@ struct OpState {
 /// Routes under `/api`: `collections/{token}/operations` (POST, GET) and `collections/{token}/state` (GET).
 pub fn router(store: SharedStore) -> Router {
     Router::new()
-        .route(
-            "/collections/{token}/operations",
-            get(read).post(append),
-        )
+        .route("/collections/{token}/operations", get(read).post(append))
         .route("/collections/{token}/state", get(state))
         .with_state(OpState {
             store,

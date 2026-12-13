@@ -83,8 +83,13 @@ async fn setup() -> (Api, String, String, String) {
     api.call("POST", "/api/admin/municipalities/1/import", None, None)
         .await;
     let body = json!({"name": "Verein A"});
-    api.call("POST", "/api/admin/municipalities/1/layouts", None, Some(body))
-        .await;
+    api.call(
+        "POST",
+        "/api/admin/municipalities/1/layouts",
+        None,
+        Some(body),
+    )
+    .await;
     let body = json!({"layout_id": 1, "day": "2027-05-08"});
     let (_, c) = api
         .call("POST", "/api/admin/collections", None, Some(body))

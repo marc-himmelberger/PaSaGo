@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN_PASSWORD } from "../test-env";
+import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
-test.use({ baseURL: "http://127.0.0.1:4175" });
+test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
 
@@ -15,7 +15,7 @@ test("two windows see vehicles and who is where, live", async ({ request, browse
   ).json();
 
   async function window(nickname: string) {
-    const context = await browser.newContext({ baseURL: "http://127.0.0.1:4175" });
+    const context = await browser.newContext({ baseURL: DEMO_URL });
     const page = await context.newPage();
     await page.goto(collection.join_path);
     await page.getByTestId("nickname").fill(nickname);

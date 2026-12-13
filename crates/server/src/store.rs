@@ -63,9 +63,9 @@ CREATE TABLE IF NOT EXISTS piece_area (
 mod layout_import;
 mod markings;
 mod oplog;
-pub use oplog::AppendOutcome;
 pub use layout_import::LayoutImportError;
 pub use markings::{EditOutcome, LayoutPiece};
+pub use oplog::AppendOutcome;
 
 /// Storage error.
 #[derive(Debug, thiserror::Error)]

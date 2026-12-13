@@ -64,7 +64,13 @@ impl Store {
         tx.execute(
             "INSERT INTO operation (collection_id, seq, op_id, participant_id, kind)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![collection_id, i64::try_from(seq).unwrap_or(i64::MAX), operation.id, operation.author, kind],
+            params![
+                collection_id,
+                i64::try_from(seq).unwrap_or(i64::MAX),
+                operation.id,
+                operation.author,
+                kind
+            ],
         )?;
         tx.commit()?;
         Ok(AppendOutcome::Appended(LogEntry {
@@ -91,14 +97,17 @@ fn read_log(
         "SELECT seq, op_id, participant_id, kind FROM operation
          WHERE collection_id = ?1 AND seq > ?2 ORDER BY seq",
     )?;
-    let rows = q.query_map(params![collection_id, i64::try_from(after).unwrap_or(i64::MAX)], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, i64>(2)?,
-            r.get::<_, String>(3)?,
-        ))
-    })?;
+    let rows = q.query_map(
+        params![collection_id, i64::try_from(after).unwrap_or(i64::MAX)],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, String>(3)?,
+            ))
+        },
+    )?;
     let mut entries = Vec::new();
     for row in rows {
         let (seq, id, author, kind) = row?;
