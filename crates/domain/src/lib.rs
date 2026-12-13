@@ -6,6 +6,7 @@
 pub mod closing;
 pub mod oplog;
 pub mod position;
+pub mod ranking;
 pub mod simulation;
 pub mod tap;
 
