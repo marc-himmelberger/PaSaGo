@@ -7,6 +7,7 @@
   import { preloadBaseMap } from "./mapCache";
   import { STATUSES, areaColor, baseMapStyle, pieceLayers } from "./map";
   import Vehicles from "./Vehicles.svelte";
+  import Claims from "./Claims.svelte";
 
   let { token }: { token: string } = $props();
 
@@ -194,6 +195,7 @@
       participants={view.participants}
       refresh={loadView}
     />
+    <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
         <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>

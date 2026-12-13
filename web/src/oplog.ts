@@ -18,13 +18,14 @@ export const VEHICLE_ICONS: { id: VehicleIconId; emoji: string; label: string }[
 ];
 
 export type Vehicle = { id: string; team_name: string; icon: VehicleIconId; members: number[] };
-export type CollectionState = { vehicles: Vehicle[]; last_seq: number };
+export type CollectionState = { vehicles: Vehicle[]; last_seq: number; claims: Record<string, number> };
 
 /** What an operation does; the same shapes as `domain::oplog::OperationKind`. */
 export type OperationKind =
   | { type: "create_vehicle"; team_name: string; icon: VehicleIconId }
   | { type: "join_vehicle"; vehicle_id: string }
-  | { type: "leave_vehicle" };
+  | { type: "leave_vehicle" }
+  | { type: "claim_area"; area_id: number };
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };
 
@@ -38,7 +39,7 @@ export class OperationLog {
   private lastSeq = 0;
   private running = false;
   private abort = new AbortController();
-  state: CollectionState = { vehicles: [], last_seq: 0 };
+  state: CollectionState = { vehicles: [], last_seq: 0, claims: {} };
 
   constructor(
     private token: string,

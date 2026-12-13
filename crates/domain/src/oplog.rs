@@ -12,7 +12,7 @@
 //! - An operation that breaks a rule is [`Outcome::Rejected`] and changes
 //!   nothing. The server does not put rejected operations in the log.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +64,10 @@ pub enum OperationKind {
     JoinVehicle { vehicle_id: String },
     /// The author leaves their vehicle and is at the collection point again.
     LeaveVehicle,
+    /// The author's vehicle claims an area (PRD FR-14), releasing its previous claim.
+    /// Informational only: it never blocks anyone. The server checks that the area
+    /// belongs to the collection.
+    ClaimArea { area_id: i64 },
 }
 
 /// An operation as a client sends it: a unique id and what to do.
@@ -117,6 +121,10 @@ pub enum Rejection {
     TooManyVehicles,
     /// The vehicle does not exist.
     UnknownVehicle,
+    /// The author is in no vehicle, so there is nobody to claim for.
+    NoVehicle,
+    /// The area is not part of the collection (checked by the server).
+    UnknownArea,
 }
 
 /// What [`State::apply`] did.
@@ -145,6 +153,8 @@ pub struct State {
     pub vehicles: Vec<Vehicle>,
     /// Sequence number of the last applied entry (0 for the empty log).
     pub last_seq: u64,
+    /// The area each vehicle has claimed (vehicle id to area id); several vehicles may claim one area.
+    pub claims: BTreeMap<String, i64>,
     #[serde(skip)]
     applied: BTreeSet<String>,
 }
@@ -186,6 +196,7 @@ impl State {
                 self.leave(operation.author);
                 Ok(())
             }
+            OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
         };
         match result {
             Ok(()) => {
@@ -251,6 +262,16 @@ impl State {
         if let Some(v) = self.vehicles.iter_mut().find(|v| v.id == vehicle_id) {
             v.members.push(author);
         }
+        Ok(())
+    }
+
+    fn claim_area(&mut self, author: i64, area_id: i64) -> Result<(), Rejection> {
+        let vehicle = self
+            .vehicle_of(author)
+            .ok_or(Rejection::NoVehicle)?
+            .id
+            .clone();
+        self.claims.insert(vehicle, area_id);
         Ok(())
     }
 
@@ -399,6 +420,41 @@ mod tests {
         assert_eq!(state.last_seq, 4);
         let json = state_from_json(&serde_json::to_string(&log).unwrap()).unwrap();
         assert_eq!(json, serde_json::to_string(&state).unwrap());
+    }
+
+    fn claim(id: &str, author: i64, area_id: i64) -> Operation {
+        op(id, author, OperationKind::ClaimArea { area_id })
+    }
+
+    #[test]
+    fn a_claim_belongs_to_the_vehicle_and_replaces_the_previous_one() {
+        let mut s = State::default();
+        s.apply(&create("a", 1, "A", VehicleIcon::Duck));
+        s.apply(&create("b", 2, "B", VehicleIcon::Frog));
+        assert_eq!(s.apply(&claim("c1", 1, 7)), Outcome::Applied);
+        assert_eq!(s.claims["a"], 7);
+        s.apply(&claim("c2", 1, 8));
+        assert_eq!(s.claims["a"], 8);
+        assert_eq!(s.claims.len(), 1);
+        // Another vehicle may claim the same area; both are kept.
+        assert_eq!(s.apply(&claim("c3", 2, 8)), Outcome::Applied);
+        assert_eq!(s.claims.len(), 2);
+        // Members of the vehicle share its claim.
+        s.apply(&join("j", 3, "a"));
+        s.apply(&claim("c4", 3, 9));
+        assert_eq!(s.claims["a"], 9);
+    }
+
+    #[test]
+    fn claiming_needs_a_vehicle_and_repeating_is_harmless() {
+        let mut s = State::default();
+        assert_eq!(
+            s.apply(&claim("c", 1, 7)),
+            Outcome::Rejected(Rejection::NoVehicle)
+        );
+        s.apply(&create("a", 1, "A", VehicleIcon::Duck));
+        s.apply(&claim("c", 1, 7));
+        assert_eq!(s.apply(&claim("c", 1, 7)), Outcome::Duplicate);
     }
 
     #[test]

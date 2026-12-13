@@ -52,6 +52,16 @@ impl Store {
         if let Some(seq) = seen {
             return Ok(AppendOutcome::Duplicate(u64::try_from(seq).unwrap_or(0)));
         }
+        if let OperationKind::ClaimArea { area_id } = &operation.kind {
+            let known: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM collection_area WHERE collection_id = ?1 AND id = ?2)",
+                params![collection_id, area_id],
+                |r| r.get(0),
+            )?;
+            if !known {
+                return Ok(AppendOutcome::Rejected(Rejection::UnknownArea));
+            }
+        }
         let log = read_log(&tx, collection_id, 0)?;
         let mut state = State::from_log(&log);
         match state.apply(operation) {
