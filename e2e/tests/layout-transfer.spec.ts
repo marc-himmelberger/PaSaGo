@@ -1,9 +1,10 @@
+import { DEMO_URL } from "../test-env";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { ADMIN_PASSWORD } from "../test-env";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
-test.use({ baseURL: "http://127.0.0.1:4175" });
+test.use({ baseURL: DEMO_URL });
 
 test("the admin exports a layout and imports it as a new layout", async ({ page }) => {
   await page.goto("/#admin");

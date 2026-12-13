@@ -1,7 +1,8 @@
+import { DEMO_URL } from "../test-env";
 import { expect, test } from "@playwright/test";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
-test.use({ baseURL: "http://127.0.0.1:4175" });
+test.use({ baseURL: DEMO_URL });
 
 test("the demo municipality is shown on our own base map, with attribution and pieces per status", async ({
   page,
