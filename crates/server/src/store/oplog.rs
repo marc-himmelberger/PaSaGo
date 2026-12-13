@@ -22,6 +22,17 @@ CREATE TABLE IF NOT EXISTS operation (
 );
 ";
 
+/// Adds columns that databases created by earlier versions lack.
+pub(super) fn migrate(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    let has_time = conn
+        .prepare("SELECT 1 FROM pragma_table_info('operation') WHERE name = 'created_at'")?
+        .exists([])?;
+    if !has_time {
+        conn.execute_batch("ALTER TABLE operation ADD COLUMN created_at INTEGER")?;
+    }
+    Ok(())
+}
+
 /// What [`Store::append_operation`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppendOutcome {
@@ -85,14 +96,15 @@ impl Store {
         let seq = log.last().map_or(1, |e| e.seq + 1);
         let kind = serde_json::to_string(&operation.kind)?;
         tx.execute(
-            "INSERT INTO operation (collection_id, seq, op_id, participant_id, kind)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO operation (collection_id, seq, op_id, participant_id, kind, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![
                 collection_id,
                 i64::try_from(seq).unwrap_or(i64::MAX),
                 operation.id,
                 operation.author,
-                kind
+                kind,
+                self.clock.now()
             ],
         )?;
         tx.commit()?;

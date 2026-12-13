@@ -6,6 +6,7 @@
 //! setup functions (layouts, ...) must be added to this router so they are
 //! protected the same way.
 
+mod actions;
 mod collections;
 mod layout_transfer;
 mod layouts;
@@ -133,6 +134,7 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
             "/collections",
             get(collections::list).post(collections::create),
         )
+        .route("/collections/{id}/actions", get(actions::list))
         .route("/collections/{id}/close", post(collections::close))
         .route("/collections/{id}/closing", put(collections::set_closing))
         .layer(middleware::from_fn_with_state(config, require_password))

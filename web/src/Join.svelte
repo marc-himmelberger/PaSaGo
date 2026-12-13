@@ -207,6 +207,7 @@
       map={readyMap}
       closed={view.closed}
       areas={view.areas}
+      me={view.me.id}
     />
     <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
     <ul class="legend">

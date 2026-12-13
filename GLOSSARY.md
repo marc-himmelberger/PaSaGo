@@ -126,7 +126,23 @@ _Avoid_: Event, command, message, update
 
 **Operation Log** (Operationslog):
 The ordered list of all operations of one collection; the server assigns the order (sequence number) and the collection's state is derived from it.
-_Avoid_: Event log, history (history is a later user-facing feature), action log (the later user-facing list)
+_Avoid_: Event log, history (the user-facing list is the History), action log (the user-facing list is the Action Log)
+
+**Action** (Aktion):
+What a participant did with one tap, drag or run, as one entry in the History and the Action Log: marking a street, later a GPS-marked run or a marked area. One action is one operation in the operation log and can change many pieces.
+_Avoid_: Step, edit, change (a change is what happens to one piece)
+
+**History** (Verlauf):
+A participant's own actions in this browser session, newest first. Each entry can be opened and undone until the collection closes; afterwards the History is read-only.
+_Avoid_: Journal, recent actions, undo list
+
+**Undo** (Rückgängig machen):
+Takes back one action of one's own, as a new operation in the operation log. It only affects pieces still in the status the action created; the other pieces are skipped and their number is reported.
+_Avoid_: Revert, rollback, delete
+
+**Action Log** (Aktionslog):
+The list of every action of a collection with nickname and time, visible to the Platform Admin.
+_Avoid_: Audit log, history (that is the participant's own list)
 
 ### Progress
 

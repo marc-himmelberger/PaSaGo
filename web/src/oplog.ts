@@ -27,6 +27,8 @@ export type CollectionState = {
   claims: Record<string, number>;
   /** Pieces that are not Open everywhere, by `way:index`. */
   pieces: Record<string, HalfStatuses>;
+  /** Undone actions by id: how many pieces the undo reverted and skipped. */
+  undone?: Record<string, { by: string; reverted: number; skipped: number }>;
 };
 
 /** What an operation does; the same shapes as `domain::oplog::OperationKind`. */
@@ -35,7 +37,8 @@ export type OperationKind =
   | { type: "join_vehicle"; vehicle_id: string }
   | { type: "leave_vehicle" }
   | { type: "claim_area"; area_id: number }
-  | { type: "mark_collected"; pieces: PieceTarget[] };
+  | { type: "mark_collected"; pieces: PieceTarget[] }
+  | { type: "undo"; target: string };
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };
 
@@ -63,6 +66,11 @@ export class OperationLog {
 
   private headers() {
     return { "X-Session": this.session(), "Content-Type": "application/json" };
+  }
+
+  /** The log entries known so far as JSON (input for the domain's History). */
+  entriesJson(): string {
+    return JSON.stringify(this.entries);
   }
 
   /** Starts following the log. */

@@ -29,6 +29,19 @@ pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError>
     domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The History of one participant (see `domain::history`): `log_json` is `[LogEntry]`; returns
+/// the entries as JSON, newest first.
+///
+/// # Errors
+/// If the log is not valid.
+#[wasm_bindgen]
+pub fn history(log_json: &str, participant: f64) -> Result<String, JsError> {
+    // Participant ids are small integers, exactly representable in a JS number.
+    #[allow(clippy::cast_possible_truncation)]
+    let participant = participant as i64;
+    domain::history::history_json(log_json, participant).map_err(|e| JsError::new(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
