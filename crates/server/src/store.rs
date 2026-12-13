@@ -7,7 +7,8 @@ mod closing;
 mod collections;
 pub use closing::OpenError;
 pub use collections::{
-    Collection, CollectionArea, CollectionPieceDetail, CreateOutcome, JoinOutcome, Participant,
+    Collection, CollectionArea, CollectionPiece, CollectionPieceDetail, CreateOutcome, JoinOutcome,
+    Participant,
 };
 
 use std::path::Path;

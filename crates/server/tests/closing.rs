@@ -328,3 +328,20 @@ fn a_database_from_before_closing_is_migrated() {
     let store = Store::open(&path).unwrap();
     assert!(store.collections().unwrap().is_empty());
 }
+
+#[test]
+fn a_database_from_before_half_statuses_is_migrated() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.sqlite");
+    {
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE collection_piece (
+                collection_id INTEGER NOT NULL, piece_id INTEGER NOT NULL, area_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'open', PRIMARY KEY (collection_id, piece_id));",
+        )
+        .unwrap();
+    }
+    let store = Store::open(&path).unwrap();
+    assert!(store.collection_pieces(1).unwrap().is_empty());
+}
