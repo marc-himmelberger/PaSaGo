@@ -91,7 +91,7 @@
   });
 
   onMount(() => {
-    log = new OperationLog(token, session, (s) => (logState = s));
+    log = new OperationLog(token, session, (s) => (logState = s), me);
     log.start();
     return () => {
       log?.stop();

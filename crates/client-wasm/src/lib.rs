@@ -19,6 +19,53 @@ pub fn derive_state(log_json: &str) -> Result<String, JsError> {
     domain::oplog::state_from_json(log_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The state derived from the log with the operations of the stored offline queue applied on
+/// top (see `domain::queue`), as the participant `author` made them.
+///
+/// # Errors
+/// If the log is not valid.
+#[wasm_bindgen]
+pub fn derive_state_with_pending(
+    log_json: &str,
+    queue_json: &str,
+    author: f64,
+) -> Result<String, JsError> {
+    // Participant ids are small integers; JavaScript numbers carry them exactly.
+    #[allow(clippy::cast_possible_truncation)]
+    let author = author as i64;
+    domain::queue::state_with_pending_json(log_json, queue_json, author)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// Offline queue (`domain::queue`): the stored queue plus an operation, as the new queue.
+#[wasm_bindgen]
+#[must_use]
+pub fn queue_push_operation(queue_json: &str, operation_json: &str) -> String {
+    domain::queue::json::push_operation(queue_json, operation_json)
+}
+
+/// Offline queue: the stored queue plus a position recorded at `recorded_ms` (Unix ms).
+#[wasm_bindgen]
+#[must_use]
+pub fn queue_push_position(queue_json: &str, fix_json: &str, recorded_ms: f64) -> String {
+    #[allow(clippy::cast_possible_truncation)]
+    domain::queue::json::push_position(queue_json, fix_json, recorded_ms as i64)
+}
+
+/// Offline queue: the next entry to send as JSON, `null` if there is none.
+#[wasm_bindgen]
+#[must_use]
+pub fn queue_front(queue_json: &str) -> String {
+    domain::queue::json::front(queue_json)
+}
+
+/// Offline queue: the queue without its front entry.
+#[wasm_bindgen]
+#[must_use]
+pub fn queue_pop_front(queue_json: &str) -> String {
+    domain::queue::json::pop_front(queue_json)
+}
+
 /// The pieces a tap marks (see `domain::tap`): `pieces_json` is the list of the collection's
 /// pieces, `tap_json` is `{"way", "index", "side"?}`; returns the targets as JSON.
 ///
@@ -67,6 +114,17 @@ impl GpsRun {
         domain::run::push_json(&mut self.inner, time_s, fix_json, claim)
             .map_err(|e| JsError::new(&e.to_string()))
     }
+}
+
+/// The area ranking (see `domain::ranking`): `areas_json` is `[{area_id, controlled_m,
+/// collected_m, open_m}]`, `claims_json` is the state's `claims`; returns the ranked areas.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn rank_areas(areas_json: &str, claims_json: &str) -> Result<String, JsError> {
+    domain::ranking::rank_areas_json(areas_json, claims_json)
+        .map_err(|e| JsError::new(&e.to_string()))
 }
 
 #[cfg(test)]

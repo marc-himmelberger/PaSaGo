@@ -8,6 +8,7 @@
   import maplibregl from "maplibre-gl";
   import { VEHICLE_ICONS, type VehicleIconId } from "./oplog";
   import { createPositionSource, type Fix, type PositionSource } from "./positionSource";
+  import { getSync } from "./sync";
 
   type VehiclePosition = { lon: number; lat: number; age_secs: number; outdated: boolean };
   type VehicleOnMap = { vehicle_id: string; team_name: string; icon: VehicleIconId; position: VehiclePosition | null };
@@ -43,6 +44,7 @@
   let sendQueue: Promise<void> = Promise.resolve();
   let sendTimer: ReturnType<typeof setInterval> | undefined;
 
+  const sync = getSync(token, session);
   const headers = () => ({ "X-Session": session(), "Content-Type": "application/json" });
   const url = () => `/api/collections/${token}/positions`;
   const emoji = (id: VehicleIconId) => VEHICLE_ICONS.find((i) => i.id === id)?.emoji ?? "";
@@ -51,27 +53,18 @@
     try {
       const res = await fetch(url(), { headers: headers() });
       if (res.ok) vehicles = (await res.json()).vehicles;
+      sync.reportNetwork(true);
     } catch {
       // Offline: keep showing the last known positions.
+      sync.reportNetwork(false);
     }
   }
 
+  // Positions go through the offline queue: without connection they are kept with their
+  // time and sent on reconnection (FR-38). The server may refuse them for good.
   async function send(fix: Fix) {
-    try {
-      const res = await fetch(url(), { method: "POST", headers: headers(), body: JSON.stringify(fix) });
-      if (res.status === 409) {
-        message = "Bitte zuerst ein Fahrzeug anlegen oder einem Fahrzeug beitreten.";
-        stop();
-      } else if (res.status === 403) {
-        message = "Diese Sammlung ist geschlossen.";
-        stop();
-      } else if (res.ok) {
-        message = "";
-        void poll();
-      }
-    } catch {
-      // Offline: the next fix is sent again.
-    }
+    await sync.sendPosition(fix);
+    void poll();
   }
 
   const ERRORS = {
@@ -149,9 +142,17 @@
   });
 
   onMount(() => {
+    const refused = sync.onPositionRefused((reason) => {
+      message =
+        reason === "no_vehicle"
+          ? "Bitte zuerst ein Fahrzeug anlegen oder einem Fahrzeug beitreten."
+          : "Diese Sammlung ist geschlossen.";
+      stop();
+    });
     void poll();
     const timer = setInterval(poll, POLL_MS);
     return () => {
+      refused();
       clearInterval(timer);
       stop();
       for (const entry of markers.values()) entry.marker.remove();

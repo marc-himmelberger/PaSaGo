@@ -128,6 +128,14 @@ _Avoid_: Event, command, message, update
 The ordered list of all operations of one collection; the server assigns the order (sequence number) and the collection's state is derived from it.
 _Avoid_: Event log, history (history is a later user-facing feature), action log (the later user-facing list)
 
+**Offline Queue** (Warteschlange):
+The ordered list, kept on the device, of operations and track positions made without a connection. It is sent automatically on reconnection; an operation keeps its id so sending it again is harmless. It is never shown as a number.
+_Avoid_: Outbox, buffer, backlog, pending count
+
+**Sync Status** (Synchronisierungsstatus):
+What the participant sees about the connection: online, offline or syncing (the offline queue is being sent). It never shows how many changes are waiting.
+_Avoid_: Connection indicator, upload progress
+
 ### Progress
 
 **Status** (Status):
@@ -152,6 +160,14 @@ _Avoid_: Ignored, skipped
 **Progress** (Fortschritt):
 The share of relevant street length per status, shown as a three-part bar (controlled / collected / open).
 _Avoid_: Score, completion rate
+
+**Ranking** (Rangliste):
+All areas ordered by completion (the Collected plus Controlled share of an area's relevant length), most complete first, each with the vehicles that claimed it. It ranks completion, not speed, and lives in the overflow menu, not on the main screen.
+_Avoid_: Leaderboard, scoreboard, highscore
+
+**Overflow Menu** (Menü):
+The menu behind the "⋮" button that holds features that must not clutter the main screen (ranking, later history).
+_Avoid_: Hamburger menu, burger menu, settings menu
 
 ### Driving
 

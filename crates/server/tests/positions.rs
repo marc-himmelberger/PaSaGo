@@ -241,3 +241,32 @@ async fn a_closed_collection_refuses_positions_but_shows_the_last_ones() {
     let body = positions(&api, &token, &anna).await;
     assert_eq!(body["vehicles"][0]["position"]["lon"], 8.5);
 }
+
+#[tokio::test]
+async fn positions_recorded_offline_keep_their_time_and_never_replace_a_newer_one() {
+    let (api, token, anna, _, store) = setup_with_store().await;
+    at_time(&store, T0);
+    send(&api, &token, &anna, create("v1", "Raben", "owl")).await;
+    let url = format!("/api/collections/{token}/positions");
+    // Reconnected at T0 + 100: a live fix is sent at once, then two fixes recorded
+    // 90 s and 60 s ago arrive from the offline queue.
+    at_time(&store, T0 + 100);
+    share(&api, &token, &anna, 8.7, 47.4).await;
+    for (lon, age) in [(8.5, 90), (8.6, 60)] {
+        let body = json!({"lon": lon, "lat": 47.4, "age_secs": age});
+        let (status, _) = api.call("POST", &url, Some(&anna), Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let s = store.lock().unwrap();
+    let times: Vec<i64> = s
+        .vehicle_track(1, "v1")
+        .unwrap()
+        .iter()
+        .map(|p| p.received_at)
+        .collect();
+    assert_eq!(times, vec![T0 + 100, T0 + 10, T0 + 40], "original times");
+    // The live position stays the latest one.
+    let latest = s.latest_positions(1).unwrap();
+    assert!((latest[0].fix.lon - 8.7).abs() < 1e-9);
+    assert_eq!(latest[0].received_at, T0 + 100);
+}
