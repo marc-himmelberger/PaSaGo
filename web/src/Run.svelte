@@ -7,8 +7,9 @@
   // queue (#23) can resend them safely; the interpretation state exists on this device only.
   import { onMount } from "svelte";
   import { loadDomain, type GpsRun } from "./domain";
-  import { OperationLog, type CollectionState, type PieceTarget } from "./oplog";
+  import { getLog, type CollectionState, type PieceTarget } from "./oplog";
   import type { Fix } from "./positionSource";
+  import type { Area } from "./types";
 
   /** What a run does (FR-22): collecting turns Open pieces into Collected, controlling Collected into Controlled. */
   type Mode = "collect" | "control";
@@ -32,18 +33,22 @@
     sharing: boolean;
     share: () => void;
     /** The areas of the collection, for the notice about the own area. */
-    areas?: { id: number; name: string }[];
+    areas?: Area[];
   } = $props();
 
+  type PieceFeature = { properties: Record<string, unknown>; geometry: { coordinates: [number, number][] } };
+
   // The mode is chosen per run, before Start; it cannot change while the run is going.
-  let mode = $state<Mode>("collect");
+  let selectedMode = $state<Mode>("collect");
   let runMode = $state<Mode>("collect");
-  /** The areas this vehicle collected in, remembered on this device for the own-area notice (FR-28). */
-  const ownKey = () => `pasago-own-areas-${token}`;
-  let ownAreas = $state<number[]>(JSON.parse(sessionStorage.getItem(ownKey()) ?? "[]"));
+  /**
+   * The areas this vehicle collected in. The domain derives them from the operation log (FR-28),
+   * so they are the same after a reload and on every device of the vehicle.
+   */
+  let ownAreas = $state<number[]>([]);
   let claimed = $state<number | undefined>(undefined);
   const notice = $derived(
-    mode === "control" && claimed !== undefined && ownAreas.includes(claimed)
+    selectedMode === "control" && claimed !== undefined && ownAreas.includes(claimed)
       ? (areas.find((a) => a.id === claimed)?.name ?? "")
       : undefined,
   );
@@ -51,38 +56,61 @@
   let marked = $state(0);
   let message = $state("");
   let logState: CollectionState | undefined;
-  let log: OperationLog | undefined;
+  const log = $derived(getLog(token, session, me));
   let run: GpsRun | undefined;
+  /** The collection's pieces as the domain wants them, loaded once (Start and the notice need them). */
+  let piecesJson: Promise<string | undefined> | undefined;
   // Marking operations are sent one after the other so they stay in order.
   let queue: Promise<unknown> = Promise.resolve();
 
+  /** The vehicle of this participant, if any. */
+  function myVehicle() {
+    return logState?.vehicles.find((v) => v.members.includes(me));
+  }
+
   /** The area the vehicle of this participant claims, if any (FR-23). */
   function claim(): number | undefined {
-    const vehicle = logState?.vehicles.find((v) => v.members.includes(me));
+    const vehicle = myVehicle();
     return vehicle ? logState?.claims[vehicle.id] : undefined;
   }
 
-  /** Remembers that the vehicle collected in its claimed area (a run in Collect mode). */
-  function rememberOwn(area: number | undefined) {
-    if (area === undefined || ownAreas.includes(area)) return;
-    ownAreas = [...ownAreas, area];
-    sessionStorage.setItem(ownKey(), JSON.stringify(ownAreas));
+  function loadPieces(): Promise<string | undefined> {
+    piecesJson ??= (async () => {
+      const res = await fetch(`/api/collections/${token}/pieces`, { headers: { "X-Session": session() } });
+      if (!res.ok) return undefined;
+      const features: PieceFeature[] = (await res.json()).features;
+      return JSON.stringify(features.map((f) => ({ ...f.properties, geometry: f.geometry.coordinates })));
+    })();
+    void piecesJson.then((json) => {
+      if (!json) piecesJson = undefined; // try again at the next Start
+    });
+    return piecesJson;
+  }
+
+  let refreshing = 0;
+  /** Asks the domain which areas the own vehicle collected in (from the log, FR-28). */
+  async function refreshOwnAreas() {
+    const id = ++refreshing;
+    const [domain, pieces] = await Promise.all([loadDomain(), loadPieces()]);
+    const vehicle = myVehicle();
+    if (id !== refreshing || !pieces || !vehicle) {
+      if (id === refreshing && !vehicle) ownAreas = [];
+      return;
+    }
+    const byVehicle: Record<string, number[]> = JSON.parse(domain.collectedAreas(log.entriesJson(), pieces));
+    ownAreas = byVehicle[vehicle.id] ?? [];
   }
 
   async function start() {
     if (running || closed) return;
     message = "";
-    const res = await fetch(`/api/collections/${token}/pieces`, { headers: { "X-Session": session() } });
-    if (!res.ok) {
+    const pieces = await loadPieces();
+    if (!pieces) {
       message = "Die Strassen konnten nicht geladen werden. Bitte nochmals versuchen.";
       return;
     }
-    const features: { properties: Record<string, unknown>; geometry: { coordinates: [number, number][] } }[] = (
-      await res.json()
-    ).features;
-    const pieces = features.map((f) => ({ ...f.properties, geometry: f.geometry.coordinates }));
-    run = (await loadDomain()).startRun(mode, JSON.stringify(pieces));
-    runMode = mode;
+    run = (await loadDomain()).startRun(selectedMode, pieces);
+    runMode = selectedMode;
     marked = 0;
     running = true;
     if (!sharing) share();
@@ -102,9 +130,8 @@
     const targets: PieceTarget[] = JSON.parse(run.push(time, wire, claim()));
     if (targets.length === 0) return;
     marked += targets.length;
-    if (runMode === "collect") rememberOwn(claim());
     queue = queue.then(async () => {
-      const result = await log?.send({
+      const result = await log.send({
         type: runMode === "control" ? "mark_controlled" : "mark_collected",
         pieces: targets,
       });
@@ -117,18 +144,13 @@
   });
 
   onMount(() => {
-    log = new OperationLog(
-      token,
-      session,
-      (s) => {
-        logState = s;
-        claimed = claim();
-      },
-      me,
-    );
-    log.start();
+    const unsubscribe = log.subscribe((s) => {
+      logState = s;
+      claimed = claim();
+      void refreshOwnAreas();
+    });
     return () => {
-      log?.stop();
+      unsubscribe();
       stop();
     };
   });
@@ -140,11 +162,11 @@
       <button
         type="button"
         class="mode"
-        class:selected={mode === m}
-        aria-pressed={mode === m}
+        class:selected={selectedMode === m}
+        aria-pressed={selectedMode === m}
         data-testid={`run-mode-${m}`}
         disabled={running || closed}
-        onclick={() => (mode = m as Mode)}>{MODE_LABEL[m as Mode]}</button
+        onclick={() => (selectedMode = m as Mode)}>{MODE_LABEL[m as Mode]}</button
       >
     {/each}
   </div>

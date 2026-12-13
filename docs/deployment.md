@@ -9,7 +9,7 @@ The `Dockerfile` builds a multi-stage image:
 - the server (`cargo build --release -p server`, **without** the `demo` feature) and the production flavour of the web page (`pnpm build:web`, `web/dist`);
 - no demo mode and no simulator (FR-43): the demo routes are not compiled in, and the page bundle does not contain the simulator or the demo start page, whatever environment variables are set;
 - no secrets. The Platform Admin password is read from `PASAGO_ADMIN_PASSWORD` at start; the server refuses to start without it. The image sets only non-secret defaults: `PASAGO_ADDRESS=0.0.0.0:3000`, `PASAGO_DB=/data/pasago.sqlite`, `PASAGO_WEB_DIR=/app/web`, `PASAGO_TILES_DIR=/app/tiles`;
-- a fictional placeholder tile file (`musterhausen.pmtiles`) in `/app/tiles`. Mount your own tiles over that directory (see [base-map.md](base-map.md)).
+- a fictional placeholder tile file (`musterhausen.pmtiles`) in `/app/tiles`. The web page learns the file name from the server (`GET /api/config`: the first `*.pmtiles` file by name in `PASAGO_TILES_DIR`), so the name does not matter. Mount your own tiles over that directory, and keep only one `.pmtiles` file in it (see [base-map.md](base-map.md)).
 
 The container runs as a non-root user (uid 10001). The database lives on the volume `/data`.
 
@@ -49,7 +49,7 @@ Participants' positions and collection data are personal-adjacent, so host in Sw
    ```
 
 5. Point the DNS name at the VM, then open `https://pasago.example.ch/#admin`.
-6. Generate the tiles for your municipality (see [base-map.md](base-map.md)) and copy the `.pmtiles` file into the mounted `tiles/` directory on the VM.
+6. Generate the tiles for your municipality (see [base-map.md](base-map.md)) and copy the `.pmtiles` file into the mounted `tiles/` directory on the VM (any file name; if the directory holds several `.pmtiles` files, the first by name is used, so remove the placeholder).
 7. Enable automatic security updates of the VM, and schedule the backup below.
 
 ## Backup and restore of the SQLite database

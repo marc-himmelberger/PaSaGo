@@ -3,7 +3,8 @@
   // Everyone sees which vehicles claimed which area; several vehicles can share one.
   // Claiming never blocks marking. The state comes from the operation log (ADR 0003).
   import { onMount } from "svelte";
-  import { OperationLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
+  import type { Area } from "./types";
+  import { getLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
 
   let {
     token,
@@ -14,12 +15,12 @@
     token: string;
     session: () => string;
     me: number;
-    areas: { id: number; name: string }[];
+    areas: Area[];
   } = $props();
 
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let error = $state("");
-  let log: OperationLog | undefined;
+  const log = $derived(getLog(token, session, me));
 
   const myVehicle = $derived(current.vehicles.find((v) => v.members.includes(me)));
   const myClaim = $derived(myVehicle ? current.claims[myVehicle.id] : undefined);
@@ -27,14 +28,12 @@
   const emoji = (icon: string) => VEHICLE_ICONS.find((i) => i.id === icon)?.emoji ?? "";
 
   onMount(() => {
-    log = new OperationLog(token, session, (s) => (current = s), me);
-    log.start();
-    return () => log?.stop();
+    return log.subscribe((s) => (current = s));
   });
 
   async function claim(areaId: number) {
     error = "";
-    const result = await log!.send({ type: "claim_area", area_id: areaId });
+    const result = await log.send({ type: "claim_area", area_id: areaId });
     if (!result.ok) error = "Das hat nicht geklappt. Bitte nochmals versuchen.";
   }
 </script>

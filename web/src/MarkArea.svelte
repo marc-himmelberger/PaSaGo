@@ -4,6 +4,7 @@
   // domain code (WASM, `domain::area_marking`); the result is one `mark_area` operation, one
   // undoable entry in the History.
   import { loadDomain } from "./domain";
+  import type { Area } from "./types";
   import type { CollectionState, OperationLog, PieceTarget } from "./oplog";
 
   let {
@@ -14,7 +15,7 @@
     pieces,
     done,
   }: {
-    area: { id: number; name: string };
+    area: Area;
     log: OperationLog | undefined;
     logState: CollectionState | undefined;
     closed: boolean;

@@ -533,3 +533,35 @@ async fn marking_an_unknown_area_is_rejected_and_a_closed_collection_refuses_it(
     let (status, _) = mark_area(&s, &s.anna, "y", s.areas.0).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn mark_area_rejects_pieces_that_are_not_in_the_area() {
+    let s = setup().await;
+    let (nord, sued) = s.areas;
+    let uri = format!("/api/collections/{}/operations", s.token);
+    let send = |id: &'static str, area: i64, pieces: Value| {
+        let op = json!({"id": id, "type": "mark_area", "area_id": area, "pieces": pieces});
+        let (api, uri, anna) = (&s.api, uri.clone(), s.anna.clone());
+        async move { api.call("POST", &uri, Some(&anna), Some(op)).await }
+    };
+    // A piece of Hauptstrasse (Nord) under the area Süd.
+    let (status, body) = send("a", sued, json!([{"way": 1001, "index": 0}])).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["rejected"], "piece_not_in_area");
+    // The other half of the border piece (right = Süd) under Nord, and the whole border piece.
+    let right = json!([{"way": 1002, "index": 0, "side": "right"}]);
+    let (_, body) = send("b", nord, right).await;
+    assert_eq!(body["rejected"], "piece_not_in_area");
+    let (_, body) = send("c", nord, json!([{"way": 1002, "index": 0}])).await;
+    assert_eq!(body["rejected"], "piece_not_in_area");
+    // One foreign piece among valid ones rejects the whole operation; nothing changes.
+    let mixed = json!([{"way": 1001, "index": 1}, {"way": 1002, "index": 0, "side": "right"}]);
+    let (_, body) = send("d", nord, mixed).await;
+    assert_eq!(body["rejected"], "piece_not_in_area");
+    let piece = s.api.piece(&s.token, &s.ben, 1001, 1).await;
+    assert_eq!(piece["status"], "open");
+    // The own half and own pieces are fine.
+    let own = json!([{"way": 1001, "index": 1}, {"way": 1002, "index": 0, "side": "left"}]);
+    let (status, body) = send("e", nord, own).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}

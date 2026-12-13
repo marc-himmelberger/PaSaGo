@@ -23,10 +23,40 @@ pub struct AppDirs {
     pub tiles: PathBuf,
 }
 
+/// The base map archive to use: the first `*.pmtiles` file (by name) in the tiles directory,
+/// or `None` if there is none. The web page asks for it (`GET /api/config`) instead of
+/// hard-coding a file name; selecting a file per municipality is a later step (ADR 0004).
+#[must_use]
+pub fn tiles_archive(tiles_dir: &std::path::Path) -> Option<String> {
+    let mut names: Vec<String> = std::fs::read_dir(tiles_dir)
+        .ok()?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| {
+            std::path::Path::new(n)
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("pmtiles"))
+        })
+        .collect();
+    names.sort();
+    names.into_iter().next()
+}
+
+/// `GET /api/config`: what the web page needs to know about this installation.
+/// `tiles_url` is the base map archive (`/tiles/<name>`), `null` if the tiles directory has none.
+async fn config(State(tiles_dir): State<PathBuf>) -> Json<Value> {
+    let tiles_url = tiles_archive(&tiles_dir).map(|name| format!("/tiles/{name}"));
+    Json(json!({ "tiles_url": tiles_url }))
+}
+
 /// Serves `/health`, `/api/...`, `/tiles/...` and, for everything else, the built web page.
 pub fn app(store: SharedStore, dirs: &AppDirs) -> Router {
     Router::new()
         .route("/health", get(|| async { "ok" }))
+        .merge(
+            Router::new()
+                .route("/api/config", get(config))
+                .with_state(dirs.tiles.clone()),
+        )
         .route("/api/municipalities", get(municipalities))
         .route("/api/municipalities/{id}/pieces", get(pieces))
         .with_state(store.clone())

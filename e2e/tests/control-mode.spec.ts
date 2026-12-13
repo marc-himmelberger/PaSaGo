@@ -137,4 +137,24 @@ test("a control run turns Collected pieces into Controlled and leaves Open ones,
   await anna.getByTestId("run-stop").click();
   await anna.getByTestId("run-mode-collect").click();
   await expect(anna.getByTestId("own-area-notice")).toHaveCount(0);
+
+  // The notice comes from the operation log, not from this device (FR-28): it survives a reload ...
+  await anna.reload();
+  await expect(anna.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await anna.getByTestId("run-mode-control").click();
+  await expect(anna.getByTestId("own-area-notice")).toContainText("Nord");
+  // ... and a second device of the same vehicle (Cleo joins "Raben") shows it too, while Ben's
+  // vehicle, which claims the same area but never collected there, still has none.
+  const cleo = await (await browser.newContext({ baseURL: DEMO_URL })).newPage();
+  const [path, hash] = c.joinPath.split("#");
+  await cleo.goto(`${path}${flags}#${hash}`);
+  await cleo.getByTestId("nickname").fill("Cleo");
+  await cleo.getByRole("button", { name: "Beitreten" }).click();
+  await expect(cleo.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await cleo.getByTestId("vehicle").filter({ hasText: "Raben" }).getByTestId("join-vehicle").click();
+  await expect(cleo.getByTestId("vehicle").filter({ hasText: "Raben" })).toContainText("Cleo");
+  await cleo.getByTestId("run-mode-control").click();
+  await expect(cleo.getByTestId("own-area-notice")).toContainText("Nord");
+  await ben.getByTestId("run-mode-control").click();
+  await expect(ben.getByTestId("own-area-notice")).toHaveCount(0);
 });

@@ -8,6 +8,7 @@ pub mod closing;
 pub mod history;
 pub mod interpretation;
 pub mod oplog;
+pub mod own_areas;
 pub mod position;
 pub mod queue;
 pub mod range;
@@ -314,6 +315,37 @@ impl PieceAssignment {
                 0.5 * f64::from(u8::from(left == Some(area_id)))
                     + 0.5 * f64::from(u8::from(right == Some(area_id)))
             }
+        }
+    }
+
+    /// The areas a change of `side` (`None`: both halves) of the piece touches.
+    #[must_use]
+    pub fn areas_of(self, side: Option<Side>) -> Vec<i64> {
+        match (self, side) {
+            (Self::Unassigned, _) => Vec::new(),
+            (Self::Whole(a), _) => vec![a],
+            (Self::Halves { left, .. }, Some(Side::Left)) => left.into_iter().collect(),
+            (Self::Halves { right, .. }, Some(Side::Right)) => right.into_iter().collect(),
+            (Self::Halves { left, right }, None) => {
+                let mut areas: Vec<i64> = left.into_iter().chain(right).collect();
+                areas.dedup();
+                areas
+            }
+        }
+    }
+
+    /// Whether marking `side` of the piece (`None`: the whole piece) touches only the area:
+    /// a whole piece must belong to it, a half its own half; a whole mark of a border piece
+    /// needs both halves in the area. Used to check what a Mark Area operation names.
+    #[must_use]
+    pub fn contains_only(self, area_id: i64, side: Option<Side>) -> bool {
+        let mine = Some(area_id);
+        match (self, side) {
+            (Self::Unassigned, _) => false,
+            (Self::Whole(a), _) => a == area_id,
+            (Self::Halves { left, .. }, Some(Side::Left)) => left == mine,
+            (Self::Halves { right, .. }, Some(Side::Right)) => right == mine,
+            (Self::Halves { left, right }, None) => left == mine && right == mine,
         }
     }
 }
@@ -685,6 +717,27 @@ mod tests {
         };
         assert!((one.share_for(1) - 0.5).abs() < 1e-9);
         assert!(one.share_for(2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_target_belongs_to_an_area_only_if_everything_it_marks_does() {
+        assert!(PieceAssignment::Whole(1).contains_only(1, None));
+        assert!(!PieceAssignment::Whole(2).contains_only(1, None));
+        assert!(!PieceAssignment::Unassigned.contains_only(1, None));
+        let border = PieceAssignment::Halves {
+            left: Some(1),
+            right: Some(2),
+        };
+        assert!(border.contains_only(1, Some(Side::Left)));
+        assert!(!border.contains_only(1, Some(Side::Right)));
+        assert!(border.contains_only(2, Some(Side::Right)));
+        // A whole mark would also touch the other half.
+        assert!(!border.contains_only(1, None));
+        let same = PieceAssignment::Halves {
+            left: Some(1),
+            right: Some(1),
+        };
+        assert!(same.contains_only(1, None));
     }
 
     #[test]

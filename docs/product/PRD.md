@@ -388,6 +388,7 @@ Only the sections about paper collection were read; the Oberrohrdorf regulation 
 6. The ranking shows all areas with their progress, optionally with the claiming vehicles; unclaimed areas appear without a vehicle.
 7. Street markings ("not relevant" etc.) belong to an area layout, not to the municipality, so that associations do not influence each other.
 8. Areas are defined in PaSaGo itself (no import of external area data), so that border-street logic is handled consistently.
+9. The GPS interpretation (FR-21) has two tuning parameters that were decided during implementation and are not in the requirement text; both are code constants in `domain::interpretation` and may be tuned after real test drives. The **plausibility tolerance** (`PLAUSIBILITY_TOLERANCE_M`, 15 m) is added to the distance the maximum speed permits (60 km/h times the elapsed time), so that normal GPS error between two positions does not make a legitimate drive implausible: a position is implausible if the way along the streets from the previous plausible position is longer than that sum. The **restart after repeated implausible positions** (`IMPLAUSIBLE_BEFORE_RESTART`, 5) handles a wrongly snapped reference position: single implausible positions are ignored (FR-21), but after 5 in a row the interpretation starts again at the next snapped position without marking the way in between. The snapping distance of §15.1 (`SNAPPING_DISTANCE_M`, 25 m) is unchanged.
 
 ## 16. Open Items
 

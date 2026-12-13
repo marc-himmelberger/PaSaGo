@@ -52,19 +52,36 @@ export class OperationLog {
   private abort = new AbortController();
   private sync: SyncCenter;
   private unsubscribe: (() => void) | undefined;
+  private listeners = new Set<(state: CollectionState) => void>();
+  /** Whether the state was derived at least once (late subscribers get it at once). */
+  private derived = false;
   state: CollectionState = { vehicles: [], last_seq: 0, claims: {}, pieces: {} };
 
   /**
    * `author` is the participant's id: with it, operations still waiting in the offline queue
-   * show in the state right away (the server's answer replaces them later).
+   * show in the state right away (the server's answer replaces them later). Use `getLog`, so
+   * all parts of a page share one log and one long poll.
    */
   constructor(
     private token: string,
     private session: () => string,
-    private onChange: (state: CollectionState) => void,
     private author?: number,
   ) {
     this.sync = getSync(token, session);
+  }
+
+  /**
+   * Calls `onChange` with every new state (and at once if there is one already). The log
+   * follows the server while somebody is subscribed; returns the function that unsubscribes.
+   */
+  subscribe(onChange: (state: CollectionState) => void): () => void {
+    this.listeners.add(onChange);
+    if (this.derived) onChange(this.state);
+    this.start();
+    return () => {
+      this.listeners.delete(onChange);
+      if (this.listeners.size === 0) this.stop();
+    };
   }
 
   private url(query = ""): string {
@@ -80,8 +97,7 @@ export class OperationLog {
     return JSON.stringify(this.entries);
   }
 
-  /** Starts following the log. */
-  start() {
+  private start() {
     if (this.running) return;
     this.running = true;
     this.abort = new AbortController();
@@ -89,7 +105,7 @@ export class OperationLog {
     void this.follow();
   }
 
-  stop() {
+  private stop() {
     this.running = false;
     this.abort.abort();
     this.unsubscribe?.();
@@ -149,6 +165,24 @@ export class OperationLog {
         ? domain.deriveState(log)
         : domain.deriveStateWithPending(log, this.sync.queue, this.author),
     );
-    this.onChange(this.state);
+    this.derived = true;
+    for (const listener of [...this.listeners]) listener(this.state);
   }
+}
+
+const logs = new Map<string, OperationLog>();
+
+/**
+ * The one operation log of a participant on a collection page: every part of the page that
+ * needs the state or sends operations shares it, so the server sees a single long poll per
+ * client (like `getSync`). `author` is the participant's id.
+ */
+export function getLog(token: string, session: () => string, author?: number): OperationLog {
+  const key = `${token}|${session()}`;
+  let log = logs.get(key);
+  if (!log) {
+    log = new OperationLog(token, session, author);
+    logs.set(key, log);
+  }
+  return log;
 }

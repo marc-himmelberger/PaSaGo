@@ -140,7 +140,8 @@ pub enum OperationKind {
     /// Marks a whole area (PRD FR-25): the client names the area and the remaining Open,
     /// relevant pieces and halves of it (see `domain::area_marking`). Applies like
     /// [`OperationKind::MarkCollected`] but is its own action in the History. The server checks
-    /// that the area and the pieces belong to the collection.
+    /// that the area and the pieces belong to the collection and that every piece (half) is in
+    /// the area.
     MarkArea {
         area_id: i64,
         pieces: Vec<PieceTarget>,
@@ -219,6 +220,9 @@ pub enum Rejection {
     UnknownPiece,
     /// A half is named for a piece without halves (checked by the server).
     InvalidHalf,
+    /// A Mark Area operation names a piece (or half) that is not in the area (checked by the
+    /// server against the collection's assignment).
+    PieceNotInArea,
     /// An undo names no earlier action with an effect (unknown id, an action that changed
     /// nothing, or another undo).
     UnknownAction,
@@ -267,6 +271,10 @@ pub struct State {
     /// The author of every operation with changes (who may undo it).
     #[serde(skip)]
     authors: BTreeMap<String, i64>,
+    /// The vehicle the author was in when a Collect marking was applied (operation id to
+    /// vehicle id). Input of the own-area notice (PRD FR-28, `domain::own_areas`).
+    #[serde(skip)]
+    collecting_vehicles: BTreeMap<String, String>,
     #[serde(skip)]
     applied: BTreeSet<String>,
 }
@@ -332,28 +340,28 @@ impl State {
                 Ok(())
             }
             OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
-            OperationKind::MarkCollected { pieces } => self
-                .mark_pieces(
+            OperationKind::MarkCollected { pieces } | OperationKind::MarkArea { pieces, .. } => {
+                let max = if matches!(operation.kind, OperationKind::MarkArea { .. }) {
+                    MAX_MARK_AREA_PIECES
+                } else {
+                    MAX_MARK_PIECES
+                };
+                self.mark_pieces(
                     &operation.id,
                     pieces,
-                    MAX_MARK_PIECES,
+                    max,
                     PieceStatus::Open,
                     PieceStatus::Collected,
                 )
                 .inspect(|()| {
                     self.authors.insert(operation.id.clone(), operation.author);
-                }),
-            OperationKind::MarkArea { pieces, .. } => self
-                .mark_pieces(
-                    &operation.id,
-                    pieces,
-                    MAX_MARK_AREA_PIECES,
-                    PieceStatus::Open,
-                    PieceStatus::Collected,
-                )
-                .inspect(|()| {
-                    self.authors.insert(operation.id.clone(), operation.author);
-                }),
+                    if let Some(vehicle) = self.vehicle_of(operation.author) {
+                        let vehicle = vehicle.id.clone();
+                        self.collecting_vehicles
+                            .insert(operation.id.clone(), vehicle);
+                    }
+                })
+            }
             OperationKind::MarkControlled { pieces } => self
                 .mark_pieces(
                     &operation.id,
@@ -579,6 +587,16 @@ impl State {
         );
         self.changes.insert(id.to_owned(), changes);
         Ok(())
+    }
+
+    /// The Collect markings (taps, GPS runs in Collect mode, Mark Area) that changed something
+    /// and were not undone, as `(vehicle id, operation id)`: the vehicle is the one the author
+    /// was in at that time.
+    pub(crate) fn collecting_operations(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.collecting_vehicles
+            .iter()
+            .filter(|(op, _)| !self.undone.contains_key(*op) && !self.changes_of(op).is_empty())
+            .map(|(op, vehicle)| (vehicle.as_str(), op.as_str()))
     }
 
     /// The author of an action with changes (empty if unknown).

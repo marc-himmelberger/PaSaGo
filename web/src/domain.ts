@@ -2,6 +2,7 @@
 import init, {
   GpsRun,
   derive_state,
+  collected_areas,
   derive_state_with_pending,
   history,
   piece_lengths,
@@ -28,6 +29,8 @@ export async function loadDomain(): Promise<{
   deriveStateWithPending: (logJson: string, queueJson: string, author: number) => string;
   /** The History of a participant from a log (see `domain::history`). */
   history: (logJson: string, participant: number) => string;
+  /** The areas each vehicle collected in, `{vehicleId: areaId[]}` as JSON (see `domain::own_areas`): log, pieces. */
+  collectedAreas: (logJson: string, piecesJson: string) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
   /** Starts a run in `"collect"` or `"control"` mode on the collection's pieces (JSON, as for `tapTargets`). */
@@ -57,6 +60,7 @@ export async function loadDomain(): Promise<{
     deriveState: derive_state,
     deriveStateWithPending: derive_state_with_pending,
     history,
+    collectedAreas: collected_areas,
     tapTargets: tap_targets,
     rangeTargets: range_targets,
     bothHalves: both_halves,

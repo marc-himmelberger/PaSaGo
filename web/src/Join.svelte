@@ -5,7 +5,8 @@
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
   import { preloadBaseMap } from "./mapCache";
-  import { STATUSES, areaColor, baseMapStyle, collectionPieceLayers } from "./map";
+  import { STATUSES, areaColor, baseMapStyle, collectionPieceLayers, loadTilesUrl } from "./map";
+  import type { Area as CollectionArea } from "./types";
   import Vehicles from "./Vehicles.svelte";
   import Positions from "./Positions.svelte";
   import Claims from "./Claims.svelte";
@@ -22,7 +23,7 @@
 
   type Info = { municipality: string; layout_name: string; day: string; closed: boolean };
   type Participant = { id: number; nickname: string; at_collection_point: boolean };
-  type Area = { id: number; name: string; polygon: [number, number][] };
+  type Area = CollectionArea & { polygon: [number, number][] };
   type View = {
     municipality: string;
     day: string;
@@ -58,7 +59,9 @@
   let run = $state<ReturnType<typeof Run>>();
   let sharing = $state(false);
 
-  const headers = () => ({ "X-Session": sessionStorage.getItem(sessionKey) ?? "" });
+  /** The session of this participant; every part of the page asks it when it sends a request. */
+  const session = () => sessionStorage.getItem(sessionKey) ?? "";
+  const headers = () => ({ "X-Session": session() });
 
   async function loadView(): Promise<boolean> {
     const res = await fetch(`/api/collections/${token}`, { headers: headers() });
@@ -94,7 +97,7 @@
     const protocol = new Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
     // After joining, the base map is loaded in advance (FR-37).
-    const tilesUrl = `${location.origin}/tiles/musterhausen.pmtiles`;
+    const tilesUrl = await loadTilesUrl();
     const archive = await preloadBaseMap(tilesUrl);
     if (archive) {
       protocol.add(archive);
@@ -203,11 +206,11 @@
     {#if view.closed}
       <p class="closed" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
     {/if}
-    <SyncStatus {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} />
+    <SyncStatus {token} {session} />
     <p data-testid="me">Du bist <strong>{view.me.nickname}</strong></p>
     <Vehicles
       {token}
-      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      {session}
       me={view.me.id}
       participants={view.participants}
       refresh={loadView}
@@ -216,13 +219,13 @@
       bind:this={positions}
       bind:sharing
       {token}
-      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      {session}
       map={readyMap}
       onFix={(fix) => run?.onFix(fix)}
     />
     <Marking
       {token}
-      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      {session}
       map={readyMap}
       closed={view.closed}
       areas={view.areas}
@@ -231,14 +234,14 @@
     <Run
       bind:this={run}
       {token}
-      session={() => sessionStorage.getItem(sessionKey) ?? ""}
+      {session}
       me={view.me.id}
       closed={view.closed}
       {sharing}
       share={() => positions?.share()}
       areas={view.areas}
     />
-    <Claims {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} me={view.me.id} areas={view.areas} />
+    <Claims {token} {session} me={view.me.id} areas={view.areas} />
     <ul class="legend">
       {#each STATUSES as status (status.id)}
         <li><span class="swatch" style="background: {status.color}"></span>{status.label}</li>
@@ -251,7 +254,7 @@
 
 {#snippet menuContent(id: string)}
   {#if id === "ranking"}
-    <Ranking {token} session={() => sessionStorage.getItem(sessionKey) ?? ""} areas={view?.areas ?? []} />
+    <Ranking {token} {session} me={view?.me.id ?? 0} areas={view?.areas ?? []} />
   {/if}
 {/snippet}
 

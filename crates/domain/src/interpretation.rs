@@ -36,14 +36,19 @@ pub const MIN_DRIVEN_SHARE: f64 = 0.5;
 /// Maximum plausible speed, 60 km/h (PRD FR-21), in metres per second.
 pub const MAX_PLAUSIBLE_SPEED_MPS: f64 = 60.0 / 3.6;
 
-/// Allowance on top of the distance the maximum speed permits, so that normal
-/// GPS error between two positions does not make a legitimate drive implausible.
-pub const PLAUSIBILITY_SLACK_M: f64 = 15.0;
+/// Tuning parameter decided during implementation (PRD §15.9), beyond FR-21 and §15.1: a
+/// position is implausible if the way along the streets from the previous plausible position
+/// is longer than `MAX_PLAUSIBLE_SPEED_MPS * elapsed time + PLAUSIBILITY_TOLERANCE_M`. The
+/// tolerance (metres) absorbs normal GPS error between two positions, so that a legitimate
+/// drive near the speed limit, or two fixes taken a moment apart, are not rejected.
+pub const PLAUSIBILITY_TOLERANCE_M: f64 = 15.0;
 
-/// After this many implausible positions in a row, the interpretation assumes
-/// that its reference position was wrong and starts again at the next snapped
-/// position (without marking the way in between).
-pub const MAX_CONSECUTIVE_IMPLAUSIBLE: usize = 5;
+/// Tuning parameter decided during implementation (PRD §15.9), beyond FR-21 and §15.1: after
+/// this many implausible positions in a row, the interpretation assumes that its reference
+/// position was wrong (not the following positions) and starts again at the next snapped
+/// position, without marking the way in between. Fewer in a row are ignored one by one
+/// (FR-21: single implausible positions are ignored).
+pub const IMPLAUSIBLE_BEFORE_RESTART: usize = 5;
 
 const METRES_PER_DEGREE: f64 = 111_320.0;
 
@@ -330,7 +335,7 @@ impl TrackInterpreter {
             return self.start_at(time_s, nearest);
         };
         let allowed =
-            MAX_PLAUSIBLE_SPEED_MPS * (time_s - last_time).max(0.0) + PLAUSIBILITY_SLACK_M;
+            MAX_PLAUSIBLE_SPEED_MPS * (time_s - last_time).max(0.0) + PLAUSIBILITY_TOLERANCE_M;
         let from = Snapped {
             piece: last.piece,
             along_m: last.along_m,
@@ -347,7 +352,7 @@ impl TrackInterpreter {
             }
         }
         self.implausible_in_a_row += 1;
-        if self.implausible_in_a_row >= MAX_CONSECUTIVE_IMPLAUSIBLE {
+        if self.implausible_in_a_row >= IMPLAUSIBLE_BEFORE_RESTART {
             return self.start_at(time_s, nearest);
         }
         Outcome::Implausible
