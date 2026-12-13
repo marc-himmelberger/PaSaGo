@@ -7,6 +7,7 @@
   import type maplibregl from "maplibre-gl";
   import { loadDomain } from "./domain";
   import { HIT_LAYER, nearestPiece } from "./map";
+  import History from "./History.svelte";
   import { OperationLog, type CollectionState, type PieceTarget } from "./oplog";
 
   let {
@@ -47,9 +48,10 @@
   let progress = $state<Progress | null>(null);
   let message = $state("");
   let failed = $state(false);
-  let logState: CollectionState | undefined;
+  let logState = $state<CollectionState | undefined>();
+  let streetNames = $state<Record<number, string>>({});
   let features: Feature[] = [];
-  let log: OperationLog | undefined;
+  let log = $state<OperationLog | undefined>();
   let lastSeqShown = -1;
   let loadingProgress = false;
   let reload = false;
@@ -147,6 +149,7 @@
       const res = await fetch(`/api/collections/${token}/pieces`, { headers: headers() });
       if (!res.ok || !active) return;
       features = (await res.json()).features;
+      streetNames = Object.fromEntries(features.filter((f) => f.properties.street).map((f) => [f.properties.way, f.properties.street as string]));
       paint();
     })();
     m.on("click", handler);
@@ -203,6 +206,8 @@
     </ul>
   {/if}
 </section>
+
+<History {log} {logState} {me} {closed} {streetNames} />
 
 <style>
   .overall { position: fixed; z-index: 1; left: 0.5rem; top: 0.5rem; width: min(22rem, calc(100vw - 19rem)); background: white; padding: 0.4rem 0.8rem; border-radius: 4px; font-family: system-ui, sans-serif; }

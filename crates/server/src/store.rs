@@ -64,10 +64,12 @@ CREATE TABLE IF NOT EXISTS piece_area (
 );
 ";
 
+mod actions;
 mod layout_import;
 mod markings;
 mod oplog;
 mod positions;
+pub use actions::ActionRow;
 pub use layout_import::{ChangedPiece, ImportedLayout, LayoutImportError, LayoutReview};
 pub use markings::{EditOutcome, LayoutPiece};
 pub use oplog::AppendOutcome;
@@ -178,6 +180,7 @@ impl Store {
         conn.execute_batch(collections::SCHEMA)?;
         collections::migrate(&conn)?;
         conn.execute_batch(oplog::SCHEMA)?;
+        oplog::migrate(&conn)?;
         conn.execute_batch(positions::SCHEMA)?;
         Ok(Self {
             conn,

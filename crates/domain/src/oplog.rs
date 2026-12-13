@@ -135,6 +135,10 @@ pub enum OperationKind {
     /// Open pieces change: Collected wins over Open and a piece never goes back (FR-39).
     /// The server checks that the pieces belong to the collection.
     MarkCollected { pieces: Vec<PieceTarget> },
+    /// Undoes one of the author's own earlier actions (PRD FR-33, FR-34, ADR 0003: undo is
+    /// an operation in the log). Only pieces still in the state that action created are
+    /// reverted; the others are skipped and counted (see [`UndoInfo`]).
+    Undo { target: String },
 }
 
 /// An operation as a client sends it: a unique id and what to do.
@@ -200,6 +204,13 @@ pub enum Rejection {
     UnknownPiece,
     /// A half is named for a piece without halves (checked by the server).
     InvalidHalf,
+    /// An undo names no earlier action with an effect (unknown id, an action that changed
+    /// nothing, or another undo).
+    UnknownAction,
+    /// An undo names an action of another participant.
+    NotYourAction,
+    /// The action was undone before.
+    AlreadyUndone,
 }
 
 /// What [`State::apply`] did.
@@ -236,8 +247,23 @@ pub struct State {
     /// What each marking operation changed, by operation id (before and after, for undo).
     #[serde(skip)]
     pub changes: BTreeMap<String, Vec<StatusChange>>,
+    /// The actions that were undone, by the id of the undone action.
+    pub undone: BTreeMap<String, UndoInfo>,
+    /// The author of every operation with changes (who may undo it).
+    #[serde(skip)]
+    authors: BTreeMap<String, i64>,
     #[serde(skip)]
     applied: BTreeSet<String>,
+}
+
+/// What an undo did: the undoing operation and how many pieces it reverted or skipped
+/// because they changed since (PRD FR-34).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UndoInfo {
+    /// Id of the undo operation.
+    pub by: String,
+    pub reverted: usize,
+    pub skipped: usize,
 }
 
 /// JSON objects need text keys: `"way:index"`.
@@ -291,7 +317,12 @@ impl State {
                 Ok(())
             }
             OperationKind::ClaimArea { area_id } => self.claim_area(operation.author, *area_id),
-            OperationKind::MarkCollected { pieces } => self.mark_collected(&operation.id, pieces),
+            OperationKind::MarkCollected { pieces } => {
+                self.mark_collected(&operation.id, pieces).inspect(|()| {
+                    self.authors.insert(operation.id.clone(), operation.author);
+                })
+            }
+            OperationKind::Undo { target } => self.undo(&operation.id, operation.author, target),
         };
         match result {
             Ok(()) => {
@@ -420,6 +451,89 @@ impl State {
     #[must_use]
     pub fn changes_of(&self, operation_id: &str) -> &[StatusChange] {
         self.changes.get(operation_id).map_or(&[], Vec::as_slice)
+    }
+
+    /// Reverts the pieces of one of the author's own actions that are still in the state it
+    /// created (PRD FR-34); the rest is skipped. The reverted pieces are recorded as the
+    /// changes of the undo operation, like any other action.
+    fn undo(&mut self, id: &str, author: i64, target: &str) -> Result<(), Rejection> {
+        let original = match self.changes.get(target) {
+            Some(changes) if !changes.is_empty() && self.authors.contains_key(target) => {
+                changes.clone()
+            }
+            _ => return Err(Rejection::UnknownAction),
+        };
+        if self.authors.get(target) != Some(&author) {
+            return Err(Rejection::NotYourAction);
+        }
+        if self.undone.contains_key(target) {
+            return Err(Rejection::AlreadyUndone);
+        }
+        let mut changes = Vec::new();
+        let mut skipped = 0;
+        for change in &original {
+            let sides = change
+                .side
+                .map_or(vec![Side::Left, Side::Right], |side| vec![side]);
+            let mut statuses = self
+                .pieces
+                .get(&PieceRef {
+                    way: change.way,
+                    index: change.index,
+                })
+                .copied()
+                .unwrap_or(HalfStatuses::OPEN);
+            let reverted: Vec<Side> = sides
+                .iter()
+                .copied()
+                .filter(|side| *statuses.side(*side) == change.after)
+                .collect();
+            if reverted.len() < sides.len() {
+                skipped += 1;
+            }
+            for side in &reverted {
+                *statuses.side(*side) = change.before;
+            }
+            if reverted.is_empty() {
+                continue;
+            }
+            let piece = PieceRef {
+                way: change.way,
+                index: change.index,
+            };
+            if statuses == HalfStatuses::OPEN {
+                self.pieces.remove(&piece);
+            } else {
+                self.pieces.insert(piece, statuses);
+            }
+            changes.push(StatusChange {
+                way: change.way,
+                index: change.index,
+                side: if reverted.len() == 2 {
+                    None
+                } else {
+                    reverted.first().copied()
+                },
+                before: change.after,
+                after: change.before,
+            });
+        }
+        self.undone.insert(
+            target.to_owned(),
+            UndoInfo {
+                by: id.to_owned(),
+                reverted: original.len() - skipped,
+                skipped,
+            },
+        );
+        self.changes.insert(id.to_owned(), changes);
+        Ok(())
+    }
+
+    /// The author of an action with changes (empty if unknown).
+    #[must_use]
+    pub fn author_of(&self, operation_id: &str) -> Option<i64> {
+        self.authors.get(operation_id).copied()
     }
 
     fn leave(&mut self, author: i64) {
@@ -739,5 +853,134 @@ mod tests {
             }
         );
         assert_eq!(serde_json::to_string(&op).unwrap(), json);
+    }
+
+    fn undo(id: &str, author: i64, target: &str) -> Operation {
+        op(
+            id,
+            author,
+            OperationKind::Undo {
+                target: target.to_owned(),
+            },
+        )
+    }
+
+    fn controlled(s: &mut State, way: i64, index: i64) {
+        s.pieces.insert(
+            PieceRef { way, index },
+            HalfStatuses {
+                left: PieceStatus::Controlled,
+                right: PieceStatus::Controlled,
+            },
+        );
+    }
+
+    #[test]
+    fn undo_reopens_the_pieces_an_action_collected() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None), (10, 1, None)]));
+        assert_eq!(s.apply(&undo("u", 1, "m")), Outcome::Applied);
+        assert!(s.pieces.is_empty());
+        assert_eq!(
+            s.undone["m"],
+            UndoInfo {
+                by: "u".into(),
+                reverted: 2,
+                skipped: 0
+            }
+        );
+        // The undo is itself recorded like an action.
+        assert_eq!(s.changes_of("u").len(), 2);
+        assert_eq!(s.changes_of("u")[0].after, PieceStatus::Open);
+    }
+
+    #[test]
+    fn undo_skips_pieces_that_were_controlled_meanwhile_and_counts_them() {
+        let mut s = State::default();
+        s.apply(&mark(
+            "m",
+            1,
+            &[(10, 0, None), (10, 1, None), (10, 2, None)],
+        ));
+        controlled(&mut s, 10, 1);
+        assert_eq!(s.apply(&undo("u", 1, "m")), Outcome::Applied);
+        assert_eq!(status_of(&s, 10, 1).0, PieceStatus::Controlled);
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Open);
+        assert_eq!(status_of(&s, 10, 2).0, PieceStatus::Open);
+        assert_eq!((s.undone["m"].reverted, s.undone["m"].skipped), (2, 1));
+        assert_eq!(s.changes_of("u").len(), 2);
+    }
+
+    #[test]
+    fn undo_of_a_half_touches_only_that_half_and_a_changed_half_is_skipped() {
+        let mut s = State::default();
+        s.apply(&mark("m1", 1, &[(10, 0, Some(Side::Left))]));
+        s.apply(&mark("m2", 2, &[(10, 0, None)]));
+        // m2 only collected the right half; undoing m1 leaves it alone.
+        s.apply(&undo("u", 1, "m1"));
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Open, PieceStatus::Collected)
+        );
+        assert_eq!(s.changes_of("u")[0].side, Some(Side::Left));
+        // A whole-piece action with one half changed meanwhile counts as skipped.
+        let mut t = State::default();
+        t.apply(&mark("m", 1, &[(10, 0, None)]));
+        t.pieces.insert(
+            PieceRef { way: 10, index: 0 },
+            HalfStatuses {
+                left: PieceStatus::Collected,
+                right: PieceStatus::Controlled,
+            },
+        );
+        t.apply(&undo("u", 1, "m"));
+        assert_eq!(
+            status_of(&t, 10, 0),
+            (PieceStatus::Open, PieceStatus::Controlled)
+        );
+        assert_eq!((t.undone["m"].reverted, t.undone["m"].skipped), (0, 1));
+    }
+
+    #[test]
+    fn undo_rules_own_known_once_and_idempotent() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        s.apply(&mark("none", 1, &[(10, 0, None)])); // changes nothing
+        assert_eq!(
+            s.apply(&undo("u", 2, "m")),
+            Outcome::Rejected(Rejection::NotYourAction)
+        );
+        assert_eq!(
+            s.apply(&undo("u", 1, "nope")),
+            Outcome::Rejected(Rejection::UnknownAction)
+        );
+        assert_eq!(
+            s.apply(&undo("u", 1, "none")),
+            Outcome::Rejected(Rejection::UnknownAction)
+        );
+        assert_eq!(s.apply(&undo("u", 1, "m")), Outcome::Applied);
+        let once = s.clone();
+        assert_eq!(s.apply(&undo("u", 1, "m")), Outcome::Duplicate);
+        assert_eq!(s, once);
+        assert_eq!(
+            s.apply(&undo("u2", 1, "m")),
+            Outcome::Rejected(Rejection::AlreadyUndone)
+        );
+        assert_eq!(
+            s.apply(&undo("u3", 1, "u")),
+            Outcome::Rejected(Rejection::UnknownAction)
+        );
+    }
+
+    #[test]
+    fn an_undone_piece_can_be_collected_again() {
+        let mut s = State::default();
+        s.apply(&mark("m1", 1, &[(10, 0, None)]));
+        s.apply(&undo("u", 1, "m1"));
+        s.apply(&mark("m2", 2, &[(10, 0, None)]));
+        assert_eq!(status_of(&s, 10, 0).0, PieceStatus::Collected);
+        // m1 stays undone; m2 can be undone by its author.
+        assert_eq!(s.apply(&undo("u2", 2, "m2")), Outcome::Applied);
+        assert!(s.pieces.is_empty());
     }
 }

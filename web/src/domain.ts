@@ -2,6 +2,7 @@
 import init, {
   derive_state,
   derive_state_with_pending,
+  history,
   piece_lengths,
   queue_front,
   queue_pop_front,
@@ -17,6 +18,8 @@ export async function loadDomain(): Promise<{
   deriveState: (logJson: string) => string;
   /** The state with the operations waiting in the offline queue applied (see `domain::queue`). */
   deriveStateWithPending: (logJson: string, queueJson: string, author: number) => string;
+  /** The History of a participant from a log (see `domain::history`). */
+  history: (logJson: string, participant: number) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
   /** The area ranking (see `domain::ranking`): areas' progress as JSON list, the state's `claims` as JSON. */
@@ -35,6 +38,7 @@ export async function loadDomain(): Promise<{
     pieceLengths: (m) => Array.from(piece_lengths(m)),
     deriveState: derive_state,
     deriveStateWithPending: derive_state_with_pending,
+    history,
     tapTargets: tap_targets,
     rankAreas: rank_areas,
     queue: {

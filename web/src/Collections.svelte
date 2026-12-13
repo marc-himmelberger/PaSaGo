@@ -2,6 +2,7 @@
   // Collections of the Platform Admin (PRD FR-7, FR-8): create one from an area
   // layout and a day, and hand out its join link.
   import { onMount } from "svelte";
+  import ActionLog from "./ActionLog.svelte";
 
   type Api = (method: string, path: string, body?: unknown) => Promise<Response>;
   type Layout = { id: number; name: string };
@@ -79,6 +80,7 @@
         <input type="date" bind:value={untilDay} data-testid="closing-day" aria-label="Schliessen am Ende des Tages" />
         <button type="button" data-testid="close-at-day" onclick={() => closeAtEndOf(c, untilDay)}>Am Tagesende beenden</button>
         <button type="button" data-testid="close-default" onclick={() => closeAtEndOf(c, null)}>Zurück zum Tagesende der Sammlung</button>
+        <ActionLog collectionId={c.id} {api} />
       </li>
     {/each}
   </ul>
