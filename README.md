@@ -44,9 +44,10 @@ Requires Node 24 with [Corepack](https://nodejs.org/api/corepack.html) (provides
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 corepack enable          # once; use --install-directory <dir> if /usr/bin is not writable
 pnpm install
-pnpm build:web           # builds the WASM bridge and the Svelte page into web/dist
+pnpm build:web           # builds the WASM bridge and the Svelte page (production flavour) into web/dist
+pnpm --filter web build:demo   # demo flavour with the keyboard simulator into web/dist-demo (local and tests only)
 cargo run -p server      # serves web/dist (PASAGO_WEB_DIR) on http://127.0.0.1:3000
-PASAGO_DEMO=1 cargo run -p server --features demo   # same, with the fictional municipality Musterhausen on the map
+PASAGO_DEMO=1 PASAGO_WEB_DIR=web/dist-demo cargo run -p server --features demo   # demo mode: Musterhausen, simulator; open /#demo
 pnpm dev:web             # alternative: Vite dev server with hot reload (needs the server for /health)
 ```
 
@@ -59,6 +60,7 @@ End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 417
 ```sh
 pnpm --filter e2e exec playwright install chromium   # once
 pnpm build:web
+pnpm --filter web build:demo
 pnpm test:e2e
 ```
 

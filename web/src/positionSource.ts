@@ -1,7 +1,8 @@
 // The position source interface (AGENTS.md): the only way the app gets positions.
 // Implementations: the real device location (geolocationSource.ts, the one place
-// that uses the browser location APIs), later the keyboard simulator and a script
-// source (#13) and a native wrapper. Everything else only sees this interface.
+// that uses the browser location APIs), the keyboard simulator (demo/simulatorSource.ts,
+// demo builds only) and later a script source (#14) and a native wrapper. Everything
+// else only sees this interface.
 import { geolocationSource } from "./geolocationSource";
 
 /** One reported location of the device (WGS 84), as `domain::position::Fix`. */
@@ -17,7 +18,34 @@ export interface PositionSource {
   stop(): void;
 }
 
-/** The source the app uses. Demo and simulator sources (#13) are chosen here. */
+/**
+ * The source the app uses: the real device location. In the demo flavour of the build
+ * (`__PASAGO_DEMO__`, PRD FR-43) the page address `?simulator=<seed>` selects the keyboard
+ * simulator instead. The flag is a build-time constant: production bundles do not contain
+ * the simulator at all.
+ */
 export function createPositionSource(): PositionSource {
+  if (__PASAGO_DEMO__ && new URLSearchParams(location.search).has("simulator")) return lazySimulator();
   return geolocationSource();
+}
+
+// Only reachable in demo builds; the dynamic import keeps the simulator in its own chunk.
+function lazySimulator(): PositionSource {
+  let inner: PositionSource | undefined;
+  let stopped = false;
+  return {
+    start(onFix, onError) {
+      stopped = false;
+      void import("./demo/simulatorSource").then(({ simulatorSource, optionsFromSearch }) => {
+        if (stopped) return;
+        inner = simulatorSource(optionsFromSearch(location.search));
+        inner.start(onFix, onError);
+      });
+    },
+    stop() {
+      stopped = true;
+      inner?.stop();
+      inner = undefined;
+    },
+  };
 }

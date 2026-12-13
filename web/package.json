@@ -4,9 +4,11 @@
   "type": "module",
   "scripts": {
     "build:wasm": "cargo build -p client-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/wasm --out-name client_wasm ../target/wasm32-unknown-unknown/release/client_wasm.wasm",
+    "build:wasm:demo": "cargo build -p simulator-wasm --target wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir src/demo/wasm --out-name simulator_wasm ../target/wasm32-unknown-unknown/release/simulator_wasm.wasm",
     "dev": "vite",
     "build": "pnpm build:wasm && vite build",
-    "check": "svelte-check"
+    "build:demo": "pnpm build:wasm && pnpm build:wasm:demo && vite build --mode demo",
+    "check": "pnpm build:wasm:demo && svelte-check"
   },
   "dependencies": {
     "maplibre-gl": "^5.0.0",
