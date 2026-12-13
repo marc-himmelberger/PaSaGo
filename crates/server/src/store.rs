@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS piece_area (
 
 mod layout_import;
 mod markings;
-pub use layout_import::LayoutImportError;
+pub use layout_import::{ChangedPiece, ImportedLayout, LayoutImportError, LayoutReview};
 pub use markings::{EditOutcome, LayoutPiece};
 
 /// Storage error.

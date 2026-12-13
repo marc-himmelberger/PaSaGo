@@ -14,6 +14,14 @@ _Avoid_: Town, village, Ort
 A snapshot of a municipality's streets from one import of public map data. An area layout belongs to exactly one version.
 _Avoid_: Map version, OSM data
 
+**Re-import** (Neuimport):
+Importing the street data of a municipality again. It creates a further street data version and never changes existing versions, layouts or collections.
+_Avoid_: Update, refresh, sync
+
+**Changed Piece** (Geändertes Stück):
+A piece of a layout export that has no counterpart with the same street name and the same geometry in the street data version the export is imported onto. It is listed to the Platform Admin for review and is not assigned in the new layout.
+_Avoid_: Broken piece, orphan, conflict
+
 **Area Layout** (Gebietsaufteilung):
 A named division of a municipality into areas, with its own border halves and street markings, e.g. one per association. A municipality can have several.
 _Avoid_: Setup, configuration, plan
