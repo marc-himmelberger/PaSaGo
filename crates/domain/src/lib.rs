@@ -31,9 +31,152 @@ pub fn piece_lengths(street_length_m: f64) -> Vec<f64> {
     vec![each; count]
 }
 
+/// A position on the earth (WGS 84), in degrees.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Coord {
+    pub lon: f64,
+    pub lat: f64,
+}
+
+fn distance_m(a: Coord, b: Coord) -> f64 {
+    use geo::{Distance, Haversine, Point};
+    Haversine.distance(Point::new(a.lon, a.lat), Point::new(b.lon, b.lat))
+}
+
+/// Length of a polyline in metres.
+#[must_use]
+pub fn polyline_length_m(line: &[Coord]) -> f64 {
+    line.windows(2).map(|w| distance_m(w[0], w[1])).sum()
+}
+
+/// Divides the geometry of a street into the geometries of its pieces (PRD FR-2).
+///
+/// The lengths follow [`piece_lengths`]. Consecutive pieces share their end
+/// point, bends of the street are kept, and the first piece starts and the last
+/// piece ends where the street does. Repeated points are ignored. A street
+/// without length (fewer than two distinct points) has no pieces.
+#[must_use]
+pub fn divide_street(street: &[Coord]) -> Vec<Vec<Coord>> {
+    let mut points: Vec<Coord> = Vec::with_capacity(street.len());
+    for &p in street {
+        if points.last() != Some(&p) {
+            points.push(p);
+        }
+    }
+    let total = polyline_length_m(&points);
+    let lengths = piece_lengths(total);
+    if lengths.is_empty() || points.len() < 2 {
+        return Vec::new();
+    }
+    let count = lengths.len();
+    if count == 1 {
+        return vec![points];
+    }
+
+    let mut pieces = Vec::with_capacity(count);
+    let mut segment = 0; // index of the segment (points[segment], points[segment + 1])
+    let mut segment_start = 0.0; // distance along the street at points[segment]
+    let mut current = vec![points[0]];
+    for (i, each) in lengths.iter().enumerate() {
+        if i == count - 1 {
+            current.extend_from_slice(&points[segment + 1..]);
+            pieces.push(current);
+            break;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let boundary = each * (i + 1) as f64;
+        loop {
+            let segment_end = segment_start + distance_m(points[segment], points[segment + 1]);
+            if segment_end >= boundary || segment + 2 >= points.len() {
+                let t =
+                    ((boundary - segment_start) / (segment_end - segment_start)).clamp(0.0, 1.0);
+                let a = points[segment];
+                let b = points[segment + 1];
+                let cut = Coord {
+                    lon: a.lon + (b.lon - a.lon) * t,
+                    lat: a.lat + (b.lat - a.lat) * t,
+                };
+                current.push(cut);
+                pieces.push(std::mem::replace(&mut current, vec![cut]));
+                break;
+            }
+            segment += 1;
+            segment_start = segment_end;
+            current.push(points[segment]);
+        }
+    }
+    pieces
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn north(meters: f64) -> Coord {
+        // One degree of latitude is about 111 195 m on the mean earth sphere.
+        Coord {
+            lon: 8.0,
+            lat: 47.0 + meters / 111_195.0,
+        }
+    }
+
+    fn straight_street(length_m: f64) -> Vec<Coord> {
+        vec![north(0.0), north(length_m)]
+    }
+
+    fn piece_length(piece: &[Coord]) -> f64 {
+        polyline_length_m(piece)
+    }
+
+    #[test]
+    fn a_100_m_street_is_divided_into_ten_pieces_of_equal_length() {
+        let pieces = divide_street(&straight_street(100.0));
+        assert_eq!(pieces.len(), 10);
+        for piece in &pieces {
+            assert!((piece_length(piece) - 10.0).abs() < 0.05);
+        }
+    }
+
+    #[test]
+    fn an_18_m_street_is_one_piece_with_its_whole_geometry() {
+        let street = straight_street(18.0);
+        assert_eq!(divide_street(&street), vec![street]);
+    }
+
+    #[test]
+    fn pieces_of_a_bent_street_follow_the_bend_and_join_up() {
+        let corner = north(45.0);
+        let end = Coord {
+            lon: corner.lon + 45.0 / 75_900.0,
+            lat: corner.lat,
+        };
+        let street = vec![north(0.0), corner, end];
+        let pieces = divide_street(&street);
+        let total: f64 = pieces.iter().map(|p| piece_length(p)).sum();
+        assert!((total - polyline_length_m(&street)).abs() < 0.01);
+        assert!(pieces.len() >= 8);
+        for pair in pieces.windows(2) {
+            assert_eq!(pair[0].last(), pair[1].first());
+        }
+        assert_eq!(pieces.first().unwrap().first(), street.first());
+        assert_eq!(pieces.last().unwrap().last(), street.last());
+        // One piece contains the corner as an inner point.
+        assert!(pieces.iter().any(|p| p.contains(&corner)));
+    }
+
+    #[test]
+    fn degenerate_streets_have_no_pieces() {
+        assert!(divide_street(&[]).is_empty());
+        assert!(divide_street(&[north(0.0)]).is_empty());
+        assert!(divide_street(&[north(0.0), north(0.0)]).is_empty());
+    }
+
+    #[test]
+    fn repeated_points_do_not_change_the_division() {
+        let mut street = straight_street(100.0);
+        street.insert(1, north(0.0));
+        assert_eq!(divide_street(&street).len(), 10);
+    }
 
     fn total(lengths: &[f64]) -> f64 {
         lengths.iter().sum()
