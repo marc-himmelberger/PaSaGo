@@ -25,7 +25,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   test.setTimeout(120_000);
   // Nord: Hauptstrasse (way 1001, 10 pieces of 10 m) and Kurzgasse (1002); Süd: Mittelweg (1003).
   const layout = await (
-    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein Bereich" } })
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Reichweite" } })
   ).json();
   const areaIds: number[] = [];
   for (const [name, w, e] of [
