@@ -153,6 +153,14 @@ _Avoid_: Ignored, skipped
 The share of relevant street length per status, shown as a three-part bar (controlled / collected / open).
 _Avoid_: Score, completion rate
 
+**Ranking** (Rangliste):
+All areas ordered by completion (the Collected plus Controlled share of an area's relevant length), most complete first, each with the vehicles that claimed it. It ranks completion, not speed, and lives in the overflow menu, not on the main screen.
+_Avoid_: Leaderboard, scoreboard, highscore
+
+**Overflow Menu** (Menü):
+The menu behind the "⋮" button that holds features that must not clutter the main screen (ranking, later history).
+_Avoid_: Hamburger menu, burger menu, settings menu
+
 ### Driving
 
 **Snapping** (Einrasten):
