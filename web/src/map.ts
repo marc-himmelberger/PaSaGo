@@ -59,3 +59,13 @@ export function pieceLayers(): LayerSpecification[] {
     },
   })) as LayerSpecification[];
 }
+
+/** Colors of the areas of a layout, by position in the layout. */
+export const AREA_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#008080", "#9a6324", "#800000"];
+
+export function areaColor(index: number): string {
+  return AREA_COLORS[index % AREA_COLORS.length];
+}
+
+/** Color of pieces that belong to no area. */
+export const NO_AREA_COLOR = "#7a8793";
