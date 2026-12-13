@@ -102,6 +102,7 @@ test("a control run turns Collected pieces into Controlled and leaves Open ones,
   await expect(anna.getByTestId("run-mode-collect")).toHaveAttribute("aria-pressed", "true");
   await anna.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 10 }]));
   await anna.getByTestId("run-start").click();
+  await expect(anna.getByTestId("run-status")).toContainText("Sammeln: Fahrt läuft");
   await anna.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 8 }]));
   await expect.poll(async () => (await collected(ben, c.token, 1001)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
   await anna.getByTestId("run-stop").click();
