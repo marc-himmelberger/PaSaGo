@@ -6,7 +6,10 @@ import Join from "./Join.svelte";
 
 // The Platform Admin page is a separate entry at /#admin; participants never see it.
 // A collection's join link is /#join/<token> (PRD FR-8).
+// The demo start page /#demo exists in demo builds only (PRD FR-43).
 const target = document.getElementById("app")!;
 const join = location.hash.match(/^#join\/([0-9a-f]+)$/);
 if (join) mount(Join, { target, props: { token: join[1] } });
-else mount(location.hash === "#admin" ? Admin : App, { target });
+else if (__PASAGO_DEMO__ && location.hash === "#demo") {
+  void import("./demo/DemoStart.svelte").then(({ default: DemoStart }) => mount(DemoStart, { target }));
+} else mount(location.hash === "#admin" ? Admin : App, { target });
