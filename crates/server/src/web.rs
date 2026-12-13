@@ -31,7 +31,8 @@ pub fn app(store: SharedStore, dirs: &AppDirs) -> Router {
         .route("/api/municipalities/{id}/pieces", get(pieces))
         .with_state(store.clone())
         .nest("/api", crate::participant::router(store.clone()))
-        .nest("/api", crate::oplog::router(store))
+        .nest("/api", crate::oplog::router(store.clone()))
+        .nest("/api", crate::positions::router(store))
         .nest_service("/tiles", ServeDir::new(&dirs.tiles))
         .fallback_service(ServeDir::new(&dirs.web))
 }

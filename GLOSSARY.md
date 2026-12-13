@@ -96,6 +96,24 @@ _Avoid_: Admin, organiser, coordinator
 A vehicle's informational choice of an area; it never blocks anyone from marking elsewhere.
 _Avoid_: Assignment, allocation, beanspruchen, zuweisen
 
+### Positions
+
+**Position** (Position):
+The latest known location of a vehicle (longitude, latitude, accuracy) with the time the server received it. Only vehicles whose device shares its location have one.
+_Avoid_: Location (for the stored fact), GPS point, coordinates
+
+**Position Source** (Positionsquelle):
+The one interface through which the app gets positions: the real device location, the keyboard simulator or a script. Nothing else reads the device location.
+_Avoid_: Location provider, GPS service
+
+**Outdated Position** (veraltete Position):
+A position older than 30 seconds; it stays on the map but is shown as outdated.
+_Avoid_: Stale position, lost signal
+
+**Track** (Spur):
+All positions of a vehicle over time, stored permanently with the vehicle, never with a person.
+_Avoid_: Trace, trail, route (a route is planned)
+
 ### Synchronisation
 
 **Operation** (Operation):
