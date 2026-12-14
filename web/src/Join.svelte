@@ -7,7 +7,7 @@
   import maplibregl from "maplibre-gl";
   import { Protocol } from "pmtiles";
   import { preloadBaseMap } from "./mapCache";
-  import { areaColor, baseMapStyle, collectionPieceLayers, loadTilesUrl } from "./map";
+  import { areaColor, baseMapStyle, collectionPieceLayers, loadTilesUrl, streetLabelLayer } from "./map";
   import type { Area as CollectionArea } from "./types";
   import { getLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
   import { getSync, type SyncStatus as SyncState } from "./sync";
@@ -259,6 +259,7 @@
       });
       m.addSource("pieces", { type: "geojson", data: pieces });
       for (const layer of collectionPieceLayers()) m.addLayer(layer);
+      m.addLayer(streetLabelLayer());
       new maplibregl.Marker({ element: collectionPointElement(), anchor: "top" })
         .setLngLat([current.collection_point.lon, current.collection_point.lat])
         .addTo(m);

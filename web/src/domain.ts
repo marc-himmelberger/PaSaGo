@@ -17,6 +17,7 @@ import init, {
   merge_targets,
   area_mark_plan,
   done_percent,
+  halves_to_change,
 } from "./wasm/client_wasm.js";
 
 /** One run between Start and Stop (see `domain::run`). */
@@ -48,6 +49,8 @@ export async function loadDomain(): Promise<{
   rankAreas: (areasJson: string, claimsJson: string) => string;
   /** The Collected plus Controlled share of the relevant length in whole percent (see `domain::Progress::done_percent`). */
   donePercent: (controlledM: number, collectedM: number, openM: number) => number;
+  /** How many halves a marking of these targets would change (see `domain::oplog::halves_to_change_json`): the state's `pieces`, the targets, whether it is a control marking. 0: nothing to do. */
+  halvesToChange: (piecesJson: string, targetsJson: string, controlling: boolean) => number;
   /** Offline queue operations (see `domain::queue`): each takes the stored queue and returns the new one. */
   queue: {
     pushOperation: (queueJson: string, operationJson: string) => string;
@@ -71,6 +74,7 @@ export async function loadDomain(): Promise<{
     areaMarkPlan: area_mark_plan,
     rankAreas: rank_areas,
     donePercent: done_percent,
+    halvesToChange: halves_to_change,
     startRun: (mode, json) => new GpsRun(mode, json),
     queue: {
       pushOperation: queue_push_operation,

@@ -59,6 +59,8 @@ export function loadTilesUrl(): Promise<string> {
 export function baseMapStyle(tilesUrl: string): StyleSpecification {
   return {
     version: 8,
+    // Street names (see `streetLabelLayer`): glyphs come from our own server, never a third party (ADR 0004).
+    glyphs: `${location.origin}/fonts/{fontstack}/{range}.pbf`,
     sources: {
       basemap: {
         type: "vector",
@@ -192,6 +194,9 @@ export function collectionPieceLayers(): LayerSpecification[] {
   return [...casings, ...fills, ...cores, selected, hit] as LayerSpecification[];
 }
 
+/** A tap snaps to a street at most this far (screen px) from its line: half the hit width. */
+export const SNAP_PX = HIT_WIDTH_PX / 2;
+
 type Point = { x: number; y: number };
 
 /**
@@ -203,6 +208,7 @@ export function nearestPiece<T extends { geometry: { coordinates: [number, numbe
   tap: Point,
   candidates: T[],
   project: (lonLat: [number, number]) => Point,
+  maxDistance = SNAP_PX,
 ): { feature: T; side: "left" | "right" } | undefined {
   let best: { feature: T; side: "left" | "right"; distance: number } | undefined;
   for (const feature of candidates) {
@@ -219,5 +225,33 @@ export function nearestPiece<T extends { geometry: { coordinates: [number, numbe
       if (!best || distance < best.distance) best = { feature, side, distance };
     }
   }
-  return best && { feature: best.feature, side: best.side };
+  // Wrong-street guard: a tap further than `maxDistance` from every line marks nothing.
+  return best && best.distance <= maxDistance ? { feature: best.feature, side: best.side } : undefined;
+}
+
+/** The font the street names use; its glyphs are `web/public/fonts/<name>/0-255.pbf` (Noto Sans, OFL). */
+export const LABEL_FONT = "Noto Sans Bold";
+
+/**
+ * The street names, along the lines from zoom 15 on, with a white halo so they read over the
+ * base map and the pieces. A name is drawn once per stretch (MapLibre thins repeats).
+ */
+export function streetLabelLayer(): LayerSpecification {
+  return {
+    id: "street-labels",
+    type: "symbol",
+    source: "pieces",
+    minzoom: 15,
+    filter: ["to-boolean", ["get", "street"]],
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 320,
+      "text-field": ["get", "street"],
+      "text-font": [LABEL_FONT],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 15, 11, 18, 14],
+      "text-max-angle": 40,
+      "text-padding": 4,
+    },
+    paint: { "text-color": "#14202b", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+  } as LayerSpecification;
 }
