@@ -1,112 +1,96 @@
 <script lang="ts">
-  // Platform Admin page (PRD FR-6), reachable at /#admin. All setup functions
-  // go through /api/admin, which the server protects with the admin password.
+  // Platform Admin (PRD FR-6), reachable at /#admin. All setup functions go through /api/admin,
+  // which the server protects with the admin password. Structure:
+  // Gemeinden > Gemeinde (Strassendaten, Gebietsaufteilungen, Sammlungen) > Editor / Übersicht; GPS-Diagnose.
   import { onMount } from "svelte";
-  import Collections from "./Collections.svelte";
+  import "./admin/admin.css";
+  import Breadcrumb from "./admin/Breadcrumb.svelte";
+  import CollectionNew from "./admin/CollectionNew.svelte";
+  import CollectionOverview from "./admin/CollectionOverview.svelte";
+  import Login from "./admin/Login.svelte";
+  import Municipalities from "./admin/Municipalities.svelte";
+  import MunicipalityPage from "./admin/MunicipalityPage.svelte";
+  import Toast from "./admin/Toast.svelte";
+  import { paths, router } from "./admin/route.svelte";
+  import { session } from "./admin/session.svelte";
+  import type { Municipality } from "./admin/types";
   import Diagnostics from "./Diagnostics.svelte";
-  import Layouts from "./Layouts.svelte";
+  import LayoutEditor from "./LayoutEditor.svelte";
 
-  type Version = { id: number; number: number; piece_count: number };
-  type Municipality = { id: number; osm_relation_id: number; name: string; versions: Version[] };
-
-  const KEY = "pasago-admin-password";
-  let password = $state(sessionStorage.getItem(KEY) ?? "");
-  let loggedIn = $state(false);
   let municipalities = $state<Municipality[]>([]);
-  let message = $state("");
-  let diagnostics = $state(false);
-  let relationId = $state("");
-  let name = $state("");
-
-  async function api(method: string, path: string, body?: unknown): Promise<Response> {
-    return fetch(`/api/admin${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${password}`,
-        ...(body ? { "Content-Type": "application/json" } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-  }
+  let loaded = $state(false);
 
   async function refresh() {
-    const res = await api("GET", "/municipalities");
-    if (res.status === 401) {
-      loggedIn = false;
-      sessionStorage.removeItem(KEY);
-      message = "Falsches Passwort";
-      return;
+    const res = await session.api("GET", "/municipalities");
+    if (res.ok) {
+      municipalities = await res.json();
+      loaded = true;
     }
-    municipalities = await res.json();
-    loggedIn = true;
-    message = "";
-    sessionStorage.setItem(KEY, password);
   }
 
-  async function createMunicipality(event: Event) {
-    event.preventDefault();
-    const res = await api("POST", "/municipalities", {
-      osm_relation_id: Number(relationId),
-      name,
-    });
-    if (!res.ok) return (message = "Gemeinde konnte nicht angelegt werden");
-    relationId = name = "";
-    await refresh();
-  }
+  const route = $derived(router.current);
+  const municipalityOf = (id: number) => municipalities.find((m) => m.id === id);
 
-  async function startImport(id: number) {
-    message = "Import läuft …";
-    const res = await api("POST", `/municipalities/${id}/import`);
-    const result = res.ok ? "Import abgeschlossen" : `Import fehlgeschlagen: ${await res.text()}`;
-    await refresh();
-    message = result;
-  }
+  $effect(() => {
+    if (session.loggedIn) void refresh();
+  });
 
   onMount(() => {
-    if (password) refresh();
+    if (session.password) void session.login(session.password);
+    document.documentElement.lang = "de-CH";
   });
 </script>
 
-<main>
-  <h1>Plattform-Admin</h1>
-  {#if !loggedIn}
-    <form onsubmit={(e) => { e.preventDefault(); refresh(); }}>
-      <label>Passwort <input type="password" bind:value={password} data-testid="password" /></label>
-      <button type="submit">Anmelden</button>
-    </form>
+<div class="adm">
+  {#if !session.loggedIn}
+    {#if !session.checking}<Login />{/if}
   {:else}
-    {#if diagnostics}
-      <button onclick={() => (diagnostics = false)}>GPS-Diagnose schliessen</button>
-      <Diagnostics />
-    {:else}
-      <button onclick={() => (diagnostics = true)} data-testid="open-diagnostics">GPS-Diagnose öffnen</button>
-    {/if}
-    <h2>Gemeinden</h2>
-    <ul data-testid="municipalities">
-      {#each municipalities as m (m.id)}
-        <li data-testid="municipality">
-          <strong>{m.name}</strong> (OSM-Relation {m.osm_relation_id})
-          <button onclick={() => startImport(m.id)}>Import starten</button>
-          <ul>
-            {#each m.versions as v (v.id)}
-              <li data-testid="version">Strassendaten-Version {v.number}: {v.piece_count} Stücke</li>
-            {/each}
-          </ul>
-          <Layouts municipalityId={m.id} {api} hasVersion={m.versions.length > 0} latestVersion={m.versions.length ? Math.max(...m.versions.map((v) => v.number)) : null} />
-          <Collections municipalityId={m.id} municipalityName={m.name} {api} />
-        </li>
-      {/each}
-    </ul>
-    <form onsubmit={createMunicipality}>
-      <label>OSM-Relation <input bind:value={relationId} data-testid="relation" inputmode="numeric" /></label>
-      <label>Name <input bind:value={name} data-testid="name" /></label>
-      <button type="submit">Gemeinde anlegen</button>
-    </form>
-  {/if}
-  <p data-testid="message">{message}</p>
-</main>
+    <header class="topbar">
+      <a class="brand" href={paths.home}>PaSaGo<small>Plattform-Admin</small></a>
+      <a class="btn ghost" href={paths.home} aria-current={route.page === "municipalities" ? "page" : undefined}>Gemeinden</a>
+      <a
+        class="btn ghost"
+        href={paths.diagnostics}
+        data-testid="open-diagnostics"
+        aria-current={route.page === "diagnostics" ? "page" : undefined}>GPS-Diagnose</a
+      >
+      <button type="button" class="btn ghost" data-testid="logout" onclick={() => session.logout()}>Abmelden</button>
+    </header>
 
-<style>
-  main { max-width: 60rem; margin: 1rem auto; padding: 0 1rem; font-family: system-ui, sans-serif; }
-  label { margin-right: 0.5rem; }
-</style>
+    {#if route.page === "layout"}
+      {#key route.layoutId}
+        <LayoutEditor
+          layoutId={route.layoutId}
+          municipalityId={route.municipalityId}
+          municipalityName={municipalityOf(route.municipalityId)?.name ?? "Gemeinde"}
+          api={session.api}
+        />
+      {/key}
+    {:else}
+      <main class="page">
+        {#if route.page === "municipalities"}
+          <Municipalities {municipalities} {loaded} {refresh} api={session.api} />
+        {:else if route.page === "municipality"}
+          {@const m = municipalityOf(route.id)}
+          {#if m}
+            <MunicipalityPage municipality={m} {refresh} api={session.api} />
+          {:else if loaded}
+            <Breadcrumb items={[{ label: "Gemeinden", href: paths.home }, { label: "Unbekannte Gemeinde" }]} />
+            <p class="notice warn">Diese Gemeinde gibt es nicht (mehr). <a href={paths.home}>Zurück zu den Gemeinden</a></p>
+          {/if}
+        {:else if route.page === "new-collection"}
+          {@const m = municipalityOf(route.municipalityId)}
+          {#if m}<CollectionNew municipality={m} api={session.api} />{/if}
+        {:else if route.page === "collection"}
+          {#key route.id}
+            <CollectionOverview id={route.id} api={session.api} />
+          {/key}
+        {:else if route.page === "diagnostics"}
+          <Breadcrumb items={[{ label: "Gemeinden", href: paths.home }, { label: "GPS-Diagnose" }]} />
+          <Diagnostics />
+        {/if}
+      </main>
+    {/if}
+  {/if}
+  {#if session.loggedIn}<Toast />{/if}
+</div>

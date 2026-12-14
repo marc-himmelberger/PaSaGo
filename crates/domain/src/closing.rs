@@ -127,6 +127,13 @@ pub fn is_closed(day: &str, admin_closes_at: Option<UnixSeconds>, now: UnixSecon
     closing_time(day, admin_closes_at).is_some_and(|t| now >= t)
 }
 
+/// Whether `day` (`YYYY-MM-DD`) lies before the Swiss calendar day of `now`. A collection created
+/// for such a day would be closed at once. `false` for an invalid `day`.
+#[must_use]
+pub fn is_past_day(day: &str, now: UnixSeconds) -> bool {
+    parse_day(day).is_some() && day < swiss_day(now).as_str()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +236,17 @@ mod tests {
     #[test]
     fn a_fixed_clock_shows_its_time() {
         assert_eq!(FixedClock(42).now(), 42);
+    }
+
+    #[test]
+    fn a_day_is_past_from_local_midnight_on_not_from_utc_midnight() {
+        let end = end_of_day("2027-05-08").unwrap();
+        // 00:30 on 9 May in Switzerland is still 8 May in UTC.
+        let half_past_midnight = end + 1800;
+        assert!(is_past_day("2027-05-08", half_past_midnight));
+        assert!(!is_past_day("2027-05-09", half_past_midnight));
+        assert!(!is_past_day("2027-05-08", end - 1));
+        assert!(!is_past_day("2027-12-31", end));
+        assert!(!is_past_day("not a day", end));
     }
 }

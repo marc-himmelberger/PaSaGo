@@ -134,6 +134,9 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
             "/collections",
             get(collections::list).post(collections::create),
         )
+        .route("/today", get(collections::today))
+        .route("/collections/{id}/overview", get(collections::overview))
+        .route("/collections/{id}/pieces", get(collections::pieces))
         .route("/collections/{id}/actions", get(actions::list))
         .route("/collections/{id}/close", post(collections::close))
         .route("/collections/{id}/closing", put(collections::set_closing))

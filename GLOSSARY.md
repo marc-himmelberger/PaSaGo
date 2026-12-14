@@ -34,6 +34,10 @@ _Avoid_: Backup, dump, template
 One collection day in exactly one municipality, using exactly one area layout, with one collection point.
 _Avoid_: Event, round, tour
 
+**Collection Overview** (Sammlungsübersicht):
+The Platform Admin's read-only page for one collection: its join link, progress overall and per area, vehicles, participants, closing time, the live map and the action log. Closing is the only thing it changes.
+_Avoid_: Dashboard, monitor, control center
+
 **Area** (Gebiet):
 A part of an area layout, defined by a polygon, that a vehicle can claim. Typically 4–6 per municipality.
 _Avoid_: Zone, district, region, route

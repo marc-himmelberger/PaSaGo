@@ -1,49 +1,20 @@
 import { DEMO_URL } from "../test-env";
-import { expect, test, type Locator } from "@playwright/test";
-import { ADMIN_PASSWORD } from "../test-env";
+import { expect, test } from "@playwright/test";
+import { drawArea, login, openMunicipality, pointOn } from "../admin-helpers";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
 test.use({ baseURL: DEMO_URL });
 
-// Same map geometry as layouts.spec.ts: the editor fits the demo streets into the map.
-const LON_CENTER = 8.00099;
-const LAT_CENTER = 47.00045;
-const LAT_SPAN = 0.0009;
-const LAT_PER_LON = 111_195 / 75_900;
-
-async function pointOn(map: Locator, lon: number, lat: number) {
-  const box = (await map.boundingBox())!;
-  const perDegree = (box.height - 120) / (LAT_SPAN * LAT_PER_LON);
-  return {
-    x: box.width / 2 + (lon - LON_CENTER) * perDegree,
-    y: box.height / 2 - (lat - LAT_CENTER) * perDegree * LAT_PER_LON,
-  };
-}
-
 test("the admin splits a border street into halves and marks streets as excluded", async ({ page }) => {
-  await page.goto("/#admin");
-  await page.getByTestId("password").fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Anmelden" }).click();
-  const municipality = page.getByTestId("municipality").filter({ hasText: "Musterhausen" });
+  await login(page);
+  const municipality = await openMunicipality(page, "Musterhausen");
   await municipality.getByTestId("layout-new-name").fill("Markierungen (Verein M)");
   await municipality.getByRole("button", { name: "Gebietsaufteilung anlegen" }).click();
 
   const map = page.getByTestId("editor-map");
   await expect(map).toHaveAttribute("data-ready", "true");
 
-  async function draw(name: string, lonWest: number, lonEast: number) {
-    await page.getByRole("button", { name: "Gebiet zeichnen" }).click();
-    for (const [lon, lat] of [
-      [lonWest, 46.9999],
-      [lonEast, 46.9999],
-      [lonEast, 47.001],
-      [lonWest, 47.001],
-    ]) {
-      await map.click({ position: await pointOn(map, lon, lat) });
-    }
-    await page.getByTestId("area-name").fill(name);
-    await page.getByRole("button", { name: "Gebiet speichern" }).click();
-  }
+  const draw = (name: string, lonWest: number, lonEast: number) => drawArea(page, map, name, lonWest, lonEast);
   await draw("Nord", 7.9998, 8.0006);
   await draw("Süd", 8.0006, 8.0022);
   const lengths = page.getByTestId("area-length");

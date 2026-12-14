@@ -1,5 +1,6 @@
 import { DEMO_URL } from "../test-env";
 import { expect, test, type Browser } from "@playwright/test";
+import { login, openMunicipality, confirmDialog } from "../admin-helpers";
 import { ADMIN_PASSWORD } from "../test-env";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
@@ -36,16 +37,16 @@ test("participants join two parallel collections by link and only see their own"
     });
   }
 
-  // The admin creates a collection in the page and gets its join link.
-  await page.goto("/#admin");
-  await page.getByTestId("password").fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Anmelden" }).click();
-  const municipality = page.getByTestId("municipality").filter({ hasText: "Musterhausen" });
-  await municipality.getByTestId("collection-layout").selectOption({ label: "Verein fuer Sammlungen" });
-  await municipality.getByTestId("collection-day").fill("2099-05-08");
-  await municipality.getByRole("button", { name: "Sammlung anlegen" }).click();
-  const joinLink = municipality.getByTestId("collection").filter({ hasText: "Verein fuer Sammlungen" }).getByTestId("join-link");
-  await expect(joinLink).toHaveCount(1);
+  // The admin creates a collection in the page and gets its join link on the overview.
+  await login(page);
+  const municipality = await openMunicipality(page, "Musterhausen");
+  await municipality.getByTestId("new-collection").click();
+  await page.getByTestId("collection-layout").selectOption({ label: "Verein fuer Sammlungen" });
+  await page.getByTestId("collection-day").fill("2099-05-08");
+  await page.getByRole("button", { name: "Sammlung anlegen" }).click();
+  const overview = page.getByTestId("collection-overview");
+  await expect(overview).toBeVisible();
+  const joinLink = overview.getByTestId("join-link");
   const firstPath = new URL((await joinLink.textContent())!).hash;
 
   // A second collection on the same day.
@@ -76,13 +77,15 @@ test("participants join two parallel collections by link and only see their own"
   await carl.reload();
   await expect(carl.getByTestId("me")).toContainText("Carl");
 
-  // The admin closes the first collection early (FR-9): participants keep viewing, nobody can join.
-  const firstCollection = municipality
-    .getByTestId("collection")
-    .filter({ has: page.locator(`a[href="/${firstPath}"]`) });
-  await expect(firstCollection.getByTestId("collection-state")).toHaveText("Offen");
-  await firstCollection.getByTestId("close-now").click();
-  await expect(firstCollection.getByTestId("collection-state")).toHaveText("Geschlossen");
+  // The admin closes the first collection early (FR-9), after a confirmation: participants keep
+  // viewing, nobody can join.
+  await expect(overview.getByTestId("collection-state")).toHaveText("Offen");
+  await overview.getByTestId("close-now").click();
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(overview.getByTestId("collection-state")).toHaveText("Offen");
+  await overview.getByTestId("close-now").click();
+  await confirmDialog(page).getByTestId("confirm-yes").click();
+  await expect(overview.getByTestId("collection-state")).toHaveText("Geschlossen");
   await expect(annaPage.getByTestId("closed-banner")).toBeVisible({ timeout: 10_000 });
   await expect(annaPage.getByTestId("participant")).toHaveText(["Anna", "Ben"]);
   const late = await browser.newContext({ baseURL: DEMO_URL });

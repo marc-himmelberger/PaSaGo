@@ -68,10 +68,10 @@
   });
 </script>
 
-<section data-testid="diagnostics">
-  <h2>GPS-Diagnose</h2>
-  <p>Zeigt, was dieses Gerät an Positionen liefert. Es wird nichts an den Server gesendet.</p>
-  {#if error}<p data-testid="diag-error" class="error">{error}</p>{/if}
+<section class="card stack" data-testid="diagnostics">
+  <h1>GPS-Diagnose</h1>
+  <p class="muted">Zeigt, was dieses Gerät an Positionen liefert. Es wird nichts an den Server gesendet. Nimm das Gerät mit nach draussen, das du bei der Sammlung benutzt.</p>
+  {#if error}<p data-testid="diag-error" class="notice error" role="alert">{error}. Erlaube den Standort in den Einstellungen des Browsers und lade die Seite neu.</p>{/if}
   <dl>
     <dt>Position</dt>
     <dd data-testid="diag-position">
@@ -90,7 +90,7 @@
     <dt>Bildschirm bleibt an</dt>
     <dd data-testid="diag-wakelock">{wakeLock}</dd>
   </dl>
-  <h3>Unterbrechungen</h3>
+  <h2>Unterbrechungen</h2>
   <ul data-testid="diag-interruptions">
     {#each interruptions as i (i.at.getTime() + i.text)}
       <li data-testid="diag-interruption">{time(i.at)}: {i.text}</li>
@@ -101,8 +101,7 @@
 </section>
 
 <style>
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.25rem 1rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.5rem 1.5rem; margin: 0; }
   dt { font-weight: 600; }
   dd { margin: 0; }
-  .error { color: #b00020; }
 </style>
