@@ -53,7 +53,7 @@ Unknown extra fields are ignored by the importer, so later versions may add fiel
 - Every piece reference must exist in that version, area ids must be unique and referenced areas must exist, polygons must be valid, markings known, and no piece may appear twice. Otherwise the whole import is rejected.
 - The new layout gets the exported name; it is a separate layout and independent of the original.
 
-Code: `crates/server/src/layout_format.rs` (format types and `export_layout`), `crates/server/src/store/layout_import.rs` (`Store::import_layout`), `crates/server/src/admin/layout_transfer.rs` (routes). Web: export and import controls in `web/src/Layouts.svelte`. Tests: `crates/server/tests/layout_export.rs` (round trip on the demo municipality), `e2e/tests/layout-transfer.spec.ts`.
+Code: `crates/server/src/layout_format.rs` (format types and `export_layout`), `crates/server/src/store/layout_import.rs` (`Store::import_layout`), `crates/server/src/admin/layout_transfer.rs` (routes). Web: export and import controls in `web/src/admin/LayoutList.svelte`. Tests: `crates/server/tests/layout_export.rs` (round trip on the demo municipality), `e2e/tests/layout-transfer.spec.ts`.
 
 ## Import onto a newer street data version (PRD FR-1a)
 

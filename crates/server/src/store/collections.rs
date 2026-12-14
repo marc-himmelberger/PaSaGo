@@ -189,6 +189,14 @@ fn center(pieces: &[StoredPiece]) -> Option<Coord> {
 }
 
 impl Store {
+    /// The collection point used when none is given: the middle of the street data of a version.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn default_collection_point(&self, version_id: i64) -> Result<Option<Coord>, StoreError> {
+        Ok(center(&self.pieces(version_id)?))
+    }
+
     /// Creates a collection from a layout: copies the layout's areas and the
     /// assignment of its pieces. `token` is the secret of the join link. Without
     /// `collection_point` the middle of the layout's street data is used.

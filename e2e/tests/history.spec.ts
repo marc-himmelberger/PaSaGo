@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { login } from "../admin-helpers";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
 
 test.use({ baseURL: DEMO_URL });
@@ -131,12 +132,12 @@ test("the admin page shows the action log of a collection", async ({ page, reque
     data: { id: "v1", type: "create_vehicle", team_name: "Raben", icon: "owl" },
   });
 
-  await page.goto("/#admin");
-  await page.getByTestId("password").fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Anmelden" }).click();
-  const row = page.getByTestId("collection").filter({ has: page.locator(`a[href="${collection.join_path}"]`) });
-  await row.getByTestId("action-log-toggle").click();
-  await expect(row.getByTestId("action-log-row")).toHaveCount(1);
-  await expect(row.getByTestId("action-log-row")).toContainText("Carl");
-  await expect(row.getByTestId("action-log-row")).toContainText("Fahrzeug angelegt");
+  await login(page);
+  // The action log is reachable from the overview of the collection.
+  await page.goto(`/#admin/sammlung/${collection.id}`);
+  const overview = page.getByTestId("collection-overview");
+  await overview.getByTestId("action-log-toggle").click();
+  await expect(overview.getByTestId("action-log-row")).toHaveCount(1);
+  await expect(overview.getByTestId("action-log-row")).toContainText("Carl");
+  await expect(overview.getByTestId("action-log-row")).toContainText("Fahrzeug angelegt");
 });

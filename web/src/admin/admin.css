@@ -1,0 +1,617 @@
+/*
+ * Design system of the Platform Admin pages. Everything is scoped under `.adm`, so the
+ * participant pages are not affected. Tokens first, then the building blocks:
+ * buttons, forms, cards, chips, dialog, layout.
+ * Targets: laptop and tablet (touch), so every control is at least 44 px high.
+ */
+.adm {
+  --ink: #1b2430;
+  --muted: #4b5868;
+  --bg: #eef1f4;
+  --card: #ffffff;
+  --line: #c9d1d9;
+  --brand: #1b5fd1;
+  --brand-dark: #0f3f93;
+  --brand-tint: #e6eefb;
+  --ok: #1f6f3a;
+  --ok-tint: #e3f3e8;
+  --warn: #7a4b00;
+  --warn-tint: #fff1cf;
+  --danger: #b3261e;
+  --danger-tint: #fde8e6;
+  --radius: 10px;
+  --topbar: 56px;
+  --tap: 44px;
+  --gap: 16px;
+
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+.adm *,
+.adm *::before,
+.adm *::after {
+  box-sizing: border-box;
+}
+.adm h1,
+.adm h2,
+.adm h3,
+.adm p {
+  margin: 0;
+}
+.adm h1 {
+  font-size: 1.75rem;
+  line-height: 1.25;
+}
+.adm h2 {
+  font-size: 1.25rem;
+  line-height: 1.3;
+}
+.adm h3 {
+  font-size: 1.05rem;
+  line-height: 1.3;
+}
+.adm a {
+  color: var(--brand-dark);
+}
+.adm .muted {
+  color: var(--muted);
+}
+.adm .small {
+  font-size: 0.9rem;
+}
+.adm .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Focus: always visible, also for keyboard and switch users. */
+.adm :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* Buttons */
+.adm .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--tap);
+  min-width: var(--tap);
+  padding: 0 18px;
+  border: 1.5px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+}
+.adm .btn:hover {
+  border-color: #8793a0;
+  background: #f6f8fa;
+}
+.adm .btn:active {
+  background: #e9edf1;
+}
+.adm .btn.primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.adm .btn.primary:hover {
+  background: var(--brand-dark);
+  border-color: var(--brand-dark);
+}
+.adm .btn.danger {
+  color: var(--danger);
+  border-color: #e3aaa6;
+}
+.adm .btn.danger.solid {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+.adm .btn.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+.adm .btn.ghost:hover {
+  background: rgba(27, 36, 48, 0.07);
+}
+.adm .btn[disabled],
+.adm .btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.adm label.btn:focus-within {
+  outline: 3px solid var(--brand);
+  outline-offset: 2px;
+}
+.adm .btn.icon {
+  padding: 0;
+  width: var(--tap);
+  font-size: 1.4rem;
+}
+
+/* Forms */
+.adm .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.adm .field > span:first-child,
+.adm label.field > .label {
+  font-weight: 600;
+}
+.adm .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.adm :is(input[type="text"], input[type="password"], input[type="date"], input:not([type]), select) {
+  min-height: var(--tap);
+  width: 100%;
+  padding: 0 12px;
+  border: 1.5px solid #8793a0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+.adm select {
+  padding-right: 8px;
+}
+.adm .form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: flex-end;
+}
+.adm .form-row > .field {
+  flex: 1 1 14rem;
+}
+.adm .stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+.adm .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.adm .row.end {
+  justify-content: flex-end;
+}
+.adm .spread {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Cards, notices */
+.adm .card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 20px;
+}
+.adm .card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.adm .notice {
+  border-radius: 8px;
+  padding: 12px 14px;
+  background: var(--brand-tint);
+  border: 1px solid #b7cdf3;
+}
+.adm .notice.warn {
+  background: var(--warn-tint);
+  border-color: #e6c46e;
+  color: var(--warn);
+}
+.adm .notice.error {
+  background: var(--danger-tint);
+  border-color: #e3aaa6;
+  color: var(--danger);
+}
+.adm .empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+  border: 1.5px dashed var(--line);
+  border-radius: 8px;
+}
+.adm ul.plain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.adm .list > li + li {
+  border-top: 1px solid var(--line);
+}
+.adm .list > li {
+  padding: 14px 0;
+}
+.adm .list > li:first-child {
+  padding-top: 0;
+}
+.adm .list > li:last-child {
+  padding-bottom: 0;
+}
+
+/* Chips */
+.adm .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.adm .chip.open {
+  background: var(--ok-tint);
+  border-color: #98cfa9;
+  color: var(--ok);
+}
+.adm .chip.closed {
+  background: #e9edf1;
+  border-color: #aab4be;
+  color: #36424f;
+}
+.adm .chip.today {
+  background: var(--brand-tint);
+  border-color: #8fb1ee;
+  color: var(--brand-dark);
+}
+
+/* App bar and page */
+.adm .topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--topbar);
+  padding: 0 16px;
+  background: #14213a;
+  color: #fff;
+}
+.adm .topbar .brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin-right: auto;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: #fff;
+  text-decoration: none;
+}
+.adm .topbar .brand small {
+  font-weight: 400;
+  opacity: 0.8;
+  margin-left: 8px;
+}
+.adm .topbar .btn {
+  color: #fff;
+}
+.adm .topbar .btn.ghost:hover {
+  background: rgba(255, 255, 255, 0.15);
+}
+.adm .topbar .btn[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.2);
+}
+.adm .page {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 20px 20px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.adm .crumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.95rem;
+}
+.adm .crumbs li + li::before {
+  content: "›";
+  margin-right: 8px;
+  color: var(--muted);
+}
+.adm .crumbs a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.adm .crumbs [aria-current] {
+  font-weight: 600;
+}
+.adm .steps {
+  counter-reset: step;
+}
+.adm .step-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.adm .step-title::before {
+  counter-increment: step;
+  content: counter(step);
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+/* Login */
+.adm .login {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.adm .login .card {
+  width: min(26rem, 100%);
+}
+
+/* Toast */
+.adm .toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 60;
+  max-width: min(36rem, calc(100vw - 32px));
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: #14213a;
+  color: #fff;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+}
+.adm .toast:empty {
+  display: none;
+}
+.adm .toast.error {
+  background: var(--danger);
+}
+
+/* Dialog */
+.adm dialog,
+dialog.adm-dialog {
+  max-width: min(30rem, calc(100vw - 32px));
+  border: 0;
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.35);
+  color: #1b2430;
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+dialog.adm-dialog::backdrop {
+  background: rgba(10, 18, 32, 0.55);
+}
+dialog.adm-dialog.wide {
+  max-width: min(46rem, calc(100vw - 32px));
+  width: 100%;
+}
+dialog.adm-dialog h2 {
+  margin: 0 0 10px;
+  font-size: 1.25rem;
+}
+dialog.adm-dialog p {
+  margin: 0 0 20px;
+}
+dialog.adm-dialog .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+/* Progress bar: controlled / collected / open, with texture so colour is not the only cue */
+.adm .bar {
+  display: flex;
+  height: 22px;
+  border-radius: 6px;
+  overflow: hidden;
+  border: 1.5px solid #8793a0;
+  background: #fff;
+}
+.adm .bar > span {
+  display: block;
+  height: 100%;
+}
+.adm .bar .controlled {
+  background: #1b5fd1;
+}
+.adm .bar .collected {
+  background: #2e9e4f;
+}
+.adm .bar .open {
+  background: repeating-linear-gradient(135deg, #dfe4e9 0 6px, #f4f6f8 6px 12px);
+}
+.adm .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.adm .swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  vertical-align: -2px;
+  margin-right: 6px;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+}
+
+/* Map frame: canvas, own attribution line below (never over the drawing area), zoom buttons */
+.adm .mapframe {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: #f1efe9;
+}
+.adm .mapframe .canvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.adm .mapframe .attribution {
+  flex: 0 0 auto;
+  padding: 2px 10px;
+  background: #fff;
+  border-top: 1px solid var(--line);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.adm .mapframe .zoom {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.adm .mapframe .zoom .btn {
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.adm .mapframe .overlay {
+  position: absolute;
+  left: 10px;
+  top: 10px;
+  z-index: 3;
+  max-width: calc(100% - 80px);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--line);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  font-size: 0.95rem;
+  pointer-events: none;
+}
+.adm .mapframe .overlay.error {
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+/* Collection point marker */
+.adm .point-marker {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: #14213a;
+  color: #fff;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  font-size: 1.2rem;
+}
+.adm .vehicle-marker {
+  display: grid;
+  place-items: center;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 6px;
+  border-radius: 20px;
+  background: #fff;
+  border: 3px solid #1b5fd1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  font-size: 1.3rem;
+  white-space: nowrap;
+}
+.adm .vehicle-marker.outdated {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
+/* Responsive page grid */
+.adm .cols {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: start;
+}
+@media (max-width: 899px) {
+  .adm .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm .page {
+    padding: 16px 16px 80px;
+  }
+}
+
+/* Tables */
+.adm table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.adm th,
+.adm td {
+  padding: 10px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.adm .table-wrap {
+  max-height: 24rem;
+  overflow: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

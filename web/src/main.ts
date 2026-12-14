@@ -14,4 +14,4 @@ const join = location.hash.match(/^#join\/([0-9a-f]+)$/);
 if (join) mount(Join, { target, props: { token: join[1] } });
 else if (__PASAGO_DEMO__ && location.hash === "#demo") {
   void import("./demo/DemoStart.svelte").then(({ default: DemoStart }) => mount(DemoStart, { target }));
-} else mount(location.hash === "#admin" ? Admin : App, { target });
+} else mount(/^#admin(\/|$)/.test(location.hash) ? Admin : App, { target });

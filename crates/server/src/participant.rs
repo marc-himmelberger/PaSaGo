@@ -193,6 +193,11 @@ async fn progress(
     let store = lock(&store)?;
     let c = find(&store, &token)?;
     authenticate(&store, &headers, &c)?;
+    Ok(Json(progress_json(&store, &c)?))
+}
+
+/// The progress of a collection as JSON (shared with the Platform Admin's overview).
+pub(crate) fn progress_json(store: &Store, c: &Collection) -> Result<Value, StoreError> {
     let pieces: Vec<ProgressPiece> = store
         .collection_pieces(c.id)?
         .iter()
@@ -223,10 +228,10 @@ async fn progress(
             v
         })
         .collect();
-    Ok(Json(json!({
+    Ok(json!({
         "overall": view(overall_progress(&pieces, &ids)),
         "areas": per_area,
-    })))
+    }))
 }
 
 /// The collection's pieces as GeoJSON with the collection's own status and snapshot area.
@@ -238,6 +243,11 @@ async fn pieces(
     let store = lock(&store)?;
     let c = find(&store, &token)?;
     authenticate(&store, &headers, &c)?;
+    Ok(Json(pieces_json(&store, &c)?))
+}
+
+/// The pieces of a collection as GeoJSON (shared with the Platform Admin's overview).
+pub(crate) fn pieces_json(store: &Store, c: &Collection) -> Result<Value, StoreError> {
     let features: Vec<Value> = store
         .collection_pieces(c.id)?
         .into_iter()
@@ -267,7 +277,5 @@ async fn pieces(
             })
         })
         .collect();
-    Ok(Json(
-        json!({ "type": "FeatureCollection", "features": features }),
-    ))
+    Ok(json!({ "type": "FeatureCollection", "features": features }))
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN_PASSWORD } from "../test-env";
+import { login, confirmDialog } from "../admin-helpers";
 
 // Runs against the server with the fake Overpass API (see overpass-stub.mjs): the first import of a
 // municipality gives street data version 1 of Musterhausen, the second one the changed version 2
@@ -41,9 +41,7 @@ const EXPORT = {
 };
 
 test("importing an older export on a newer street data version lists the changed pieces", async ({ page }) => {
-  await page.goto("/#admin");
-  await page.getByTestId("password").fill(ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Anmelden" }).click();
+  await login(page);
 
   await page.getByTestId("relation").fill("515151");
   await page.getByTestId("name").fill("Mustersee");
@@ -53,7 +51,9 @@ test("importing an older export on a newer street data version lists the changed
   await expect(municipality.getByTestId("version")).toHaveCount(1);
   // The re-import adds version 2 and changes nothing else.
   await municipality.getByRole("button", { name: "Import starten" }).click();
+  await confirmDialog(page).getByTestId("confirm-yes").click();
   await expect(municipality.getByTestId("version")).toHaveCount(2);
+  await municipality.getByTestId("open-municipality").click();
 
   await municipality.getByTestId("layout-import").setInputFiles({
     name: "alt.json",

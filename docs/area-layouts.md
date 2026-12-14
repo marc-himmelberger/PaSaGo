@@ -10,7 +10,7 @@ Notes for building on area layouts and areas (PRD FR-3, FR-6a; ADR 0005). Terms 
   - `GET|PATCH|DELETE /layouts/{id}` (`GET` returns areas with polygons and all pieces of the version as GeoJSON with `way`, `index`, `street`, `area_id`)
   - `POST /layouts/{id}/areas`, `PUT|DELETE /layouts/{id}/areas/{area_id}` (`{name, polygon}`)
   - `PUT /layouts/{id}/pieces/{way}/{index}/area` (`{area_id}`, `null` for no area)
-- Web: `web/src/Layouts.svelte` (list, create, rename, delete) and `web/src/LayoutEditor.svelte` (MapLibre editor: draw a polygon, save, click a piece to assign it), both inside the admin page. Area colors: `areaColor` in `web/src/map.ts`.
+- Web: `web/src/admin/LayoutList.svelte` (list, create, rename, delete after a confirmation, export, import) and `web/src/LayoutEditor.svelte` (MapLibre editor: draw a polygon, save, tap a piece to assign it), both inside the admin page. The editor fills the screen: map and tool panel side by side from 900 px width, the panel below the map (collapsible) on a portrait tablet. The base map has no attribution control on it; the OSM attribution is a line below the map (`web/src/admin/MapFrame.svelte`), so no tap on the map is swallowed. Drawing has large vertex handles (22 px), a filled preview, "Letzten Punkt entfernen" and "Gebiet speichern"; deleting an area asks first. Area colors: `areaColor` in `web/src/map.ts`.
 - E2E: `e2e/tests/layouts.spec.ts` on the demo server. Export and import (FR-10, FR-10a) are documented in `docs/layout-export.md` (`e2e/tests/layout-transfer.spec.ts`).
 
 ## Halves and markings (PRD FR-4, FR-5, FR-17)

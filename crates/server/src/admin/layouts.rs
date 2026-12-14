@@ -143,8 +143,13 @@ pub(super) async fn detail(
             })
         })
         .collect();
+    // Where a collection of this layout puts its collection point unless told otherwise.
+    let point = store
+        .default_collection_point(layout.version_id)?
+        .map(|p| [p.lon, p.lat]);
     let mut detail =
         serde_json::to_value(layout_view(&store, layout)?).map_err(|_| ApiError::Internal)?;
+    detail["collection_point"] = serde_json::json!(point);
     detail["pieces"] = serde_json::json!({ "type": "FeatureCollection", "features": features });
     Ok(Json(detail))
 }
