@@ -121,6 +121,10 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
             put(markings::set_piece_marking),
         )
         .route(
+            "/layouts/{id}/streets/{way}/area",
+            put(layouts::assign_street),
+        )
+        .route(
             "/layouts/{id}/streets/{way}/marking",
             put(markings::set_street_marking),
         )
@@ -165,6 +169,8 @@ async fn require_password(
 enum ApiError {
     NotFound,
     BadRequest,
+    /// A request that is understood but refused, with the reason (plain text, English).
+    Rejected(&'static str),
     Store(StoreError),
     Import(ImportError),
     Internal,
@@ -175,6 +181,7 @@ impl IntoResponse for ApiError {
         match self {
             Self::NotFound => StatusCode::NOT_FOUND.into_response(),
             Self::BadRequest => StatusCode::BAD_REQUEST.into_response(),
+            Self::Rejected(reason) => (StatusCode::BAD_REQUEST, reason).into_response(),
             Self::Store(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
             Self::Import(e) => (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR.into_response(),

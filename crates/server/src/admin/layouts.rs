@@ -239,6 +239,20 @@ pub(super) struct Assignment {
     area_id: Option<i64>,
 }
 
+/// Assigns all pieces of a street to the chosen area.
+pub(super) async fn assign_street(
+    State(state): State<AdminState>,
+    Path((layout_id, way)): Path<(i64, i64)>,
+    Json(assignment): Json<Assignment>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
+    match store.set_street_area(layout_id, way, assignment.area_id)? {
+        AssignOutcome::Assigned => Ok(StatusCode::NO_CONTENT),
+        AssignOutcome::PieceNotFound => Err(ApiError::NotFound),
+        AssignOutcome::AreaNotInLayout => Err(ApiError::BadRequest),
+    }
+}
+
 /// Assigns a single piece (e.g. a border piece) to the chosen area.
 pub(super) async fn assign_piece(
     State(state): State<AdminState>,

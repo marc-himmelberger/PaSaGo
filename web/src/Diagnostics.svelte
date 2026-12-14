@@ -23,9 +23,9 @@
 
   const time = (d: Date) => d.toLocaleTimeString("de-CH");
   const ERRORS = {
-    denied: "Standortfreigabe verweigert",
-    unavailable: "Standort nicht verfügbar",
-    unsupported: "Standort wird von diesem Browser nicht unterstützt",
+    denied: "Positionsfreigabe verweigert",
+    unavailable: "Position nicht verfügbar",
+    unsupported: "Positionsbestimmung wird von diesem Browser nicht unterstützt",
   };
 
   function onFix(f: Fix) {
@@ -71,7 +71,7 @@
 <section class="card stack" data-testid="diagnostics">
   <h1>GPS-Diagnose</h1>
   <p class="muted">Zeigt, was dieses Gerät an Positionen liefert. Es wird nichts an den Server gesendet. Nimm das Gerät mit nach draussen, das du bei der Sammlung benutzt.</p>
-  {#if error}<p data-testid="diag-error" class="notice error" role="alert">{error}. Erlaube den Standort in den Einstellungen des Browsers und lade die Seite neu.</p>{/if}
+  {#if error}<p data-testid="diag-error" class="notice error" role="alert">{error}. Erlaube die Position in den Einstellungen des Browsers und lade die Seite neu.</p>{/if}
   <dl>
     <dt>Position</dt>
     <dd data-testid="diag-position">

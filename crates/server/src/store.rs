@@ -407,6 +407,7 @@ impl Store {
         let Some(version) = version else {
             return Ok(None);
         };
+        let name = self.unique_layout_name(municipality_id, name, None)?;
         self.conn.execute(
             "INSERT INTO area_layout (municipality_id, version_id, name) VALUES (?1, ?2, ?3)",
             params![municipality_id, version.id, name],
@@ -417,8 +418,37 @@ impl Store {
             municipality_id,
             version_id: version.id,
             version_number: version.number,
-            name: name.to_owned(),
+            name,
         }))
+    }
+
+    /// `name` if no other layout of the municipality has it (ignoring case and surrounding
+    /// blanks), else `name (2)`, `name (3)`, ... the first free one. `except` is a layout
+    /// that does not count (the one being renamed).
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn unique_layout_name(
+        &self,
+        municipality_id: i64,
+        name: &str,
+        except: Option<i64>,
+    ) -> Result<String, StoreError> {
+        let name = name.trim();
+        let taken: Vec<String> = self
+            .layouts(municipality_id)?
+            .into_iter()
+            .filter(|l| Some(l.id) != except)
+            .map(|l| l.name.trim().to_lowercase())
+            .collect();
+        let is_free = |candidate: &str| !taken.contains(&candidate.to_lowercase());
+        if is_free(name) {
+            return Ok(name.to_owned());
+        }
+        Ok((2..)
+            .map(|n| format!("{name} ({n})"))
+            .find(|c| is_free(c))
+            .unwrap_or_else(|| name.to_owned()))
     }
 
     /// The layouts of a municipality, oldest first.
@@ -457,6 +487,10 @@ impl Store {
     /// # Errors
     /// On database errors.
     pub fn rename_layout(&mut self, id: i64, name: &str) -> Result<bool, StoreError> {
+        let Some(layout) = self.layout(id)? else {
+            return Ok(false);
+        };
+        let name = self.unique_layout_name(layout.municipality_id, name, Some(id))?;
         let n = self.conn.execute(
             "UPDATE area_layout SET name = ?2 WHERE id = ?1",
             params![id, name],
@@ -637,6 +671,44 @@ impl Store {
                 upsert_assignment(&self.conn, layout_id, piece_id, area_id)?;
             }
         }
+        Ok(AssignOutcome::Assigned)
+    }
+
+    /// Assigns all pieces of one street (way) to the area, or frees them with `None`. All or
+    /// nothing: an unknown way or an area of another layout changes nothing.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn set_street_area(
+        &mut self,
+        layout_id: i64,
+        osm_way_id: i64,
+        area_id: Option<i64>,
+    ) -> Result<AssignOutcome, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(AssignOutcome::PieceNotFound);
+        };
+        let indexes: Vec<i64> = {
+            let mut q = self.conn.prepare(
+                "SELECT idx FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 ORDER BY idx",
+            )?;
+            q.query_map(params![layout.version_id, osm_way_id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        if indexes.is_empty() {
+            return Ok(AssignOutcome::PieceNotFound);
+        }
+        self.conn.execute_batch("BEGIN")?;
+        for index in indexes {
+            match self.set_piece_area(layout_id, osm_way_id, index, area_id) {
+                Ok(AssignOutcome::Assigned) => {}
+                other => {
+                    self.conn.execute_batch("ROLLBACK")?;
+                    return other;
+                }
+            }
+        }
+        self.conn.execute_batch("COMMIT")?;
         Ok(AssignOutcome::Assigned)
     }
 

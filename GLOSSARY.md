@@ -59,7 +59,7 @@ A piece on or near the boundary between two areas, which the Platform Admin can 
 _Avoid_: Edge piece, boundary segment
 
 **Marking** (Markierung):
-A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout.
+A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout. In the UI the Platform Admin "schliesst ein Stück aus" (Stück ausschliessen) and removes it with "Ausschluss aufheben"; the verb "markieren" is reserved for Mark.
 _Avoid_: Flag, tag, blocklist
 
 **Mark** (markieren):
