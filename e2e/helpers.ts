@@ -62,8 +62,12 @@ export function interactive(page: Page): Locator {
 
 /** Switches the position sharing on from the vehicle page of the sheet. */
 export async function sharePosition(page: Page) {
-  await openTab(page, "vehicle");
-  await page.getByTestId("share-position").click();
+  // The sheet may still be settling (the first state of the collection can move it); open the
+  // vehicle page again until the button can be tapped.
+  await expect(async () => {
+    await openTab(page, "vehicle");
+    await page.getByTestId("share-position").click({ timeout: 3_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** Switches the position sharing off again. */
