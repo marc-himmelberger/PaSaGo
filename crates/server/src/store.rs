@@ -601,6 +601,24 @@ impl Store {
         }))
     }
 
+    /// Renames an area and nothing else (its pieces and reassignments stay). `false` if it does
+    /// not exist in the layout.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn rename_area(
+        &mut self,
+        layout_id: i64,
+        area_id: i64,
+        name: &str,
+    ) -> Result<bool, StoreError> {
+        let n = self.conn.execute(
+            "UPDATE area SET name = ?3 WHERE id = ?2 AND layout_id = ?1",
+            params![layout_id, area_id, name],
+        )?;
+        Ok(n > 0)
+    }
+
     /// Deletes an area; its pieces become unassigned. `false` if it does not exist in the layout.
     ///
     /// # Errors

@@ -342,6 +342,44 @@ async fn areas_can_be_redrawn_and_deleted_and_bad_polygons_are_rejected() {
 }
 
 #[tokio::test]
+async fn renaming_an_area_keeps_individual_reassignments() {
+    let api = api().await;
+    let layout = create_layout(&api, "A").await;
+    let a = create_area(&api, layout, "Nord", west()).await["id"]
+        .as_i64()
+        .unwrap();
+    let b = create_area(&api, layout, "Süd", east()).await["id"]
+        .as_i64()
+        .unwrap();
+    api.call(
+        "PUT",
+        &format!("/layouts/{layout}/pieces/1002/0/area"),
+        Some(json!({"area_id": b})),
+    )
+    .await;
+    let (status, renamed) = api
+        .call(
+            "PATCH",
+            &format!("/layouts/{layout}/areas/{a}"),
+            Some(json!({"name": " Westen "})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["name"], "Westen");
+    let (_, detail) = api.call("GET", &format!("/layouts/{layout}"), None).await;
+    assert_eq!(assigned(&detail, a), 10);
+    assert_eq!(assigned(&detail, b), 14);
+    let (status, _) = api
+        .call(
+            "PATCH",
+            &format!("/layouts/{layout}/areas/{a}"),
+            Some(json!({"name": " "})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn a_whole_street_can_be_assigned_at_once() {
     let api = api().await;
     let layout = create_layout(&api, "A").await;

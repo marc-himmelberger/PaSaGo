@@ -106,7 +106,9 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
         .route("/layouts/{id}/areas", post(layouts::create_area))
         .route(
             "/layouts/{id}/areas/{area_id}",
-            put(layouts::update_area).delete(layouts::delete_area),
+            put(layouts::update_area)
+                .patch(layouts::rename_area)
+                .delete(layouts::delete_area),
         )
         .route(
             "/layouts/{id}/pieces/{way}/{index}/area",

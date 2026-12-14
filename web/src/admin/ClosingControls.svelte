@@ -18,10 +18,16 @@
   let confirming = $state(false);
   // Each collection has its own date, so two collections never share one.
   let untilDay = $state("");
-  const until = $derived(untilDay || (collection.closed ? today : collection.day > today ? collection.day : today));
+  // Never a day that is over: the collection's own day while it is not over, else the admin must pick one.
+  const ownDay = $derived(collection.day >= today ? collection.day : "");
+  const until = $derived(untilDay || (collection.closed ? ownDay : collection.day > today ? collection.day : today));
+  const dayIsOver = $derived(until !== "" && until < today);
 
   async function send(method: string, path: string, body: unknown, failure: string, success: string) {
     const res = await api(method, path, body);
+    if (res.status === 400 && (await res.text()).includes("already over")) {
+      return toast.show("Dieser Tag ist schon vorbei. Wähle einen Tag, der noch nicht vorbei ist.", true);
+    }
     if (!res.ok) return toast.show(failure, true);
     onchange(await res.json());
     toast.show(success);
@@ -73,6 +79,7 @@
         type="button"
         class="btn primary"
         data-testid="reopen"
+        disabled={until === "" || dayIsOver}
         onclick={() => closeAtEndOf(until, "Sammlung wieder geöffnet")}>Wieder öffnen</button
       >
     {:else}
@@ -84,6 +91,10 @@
       >
     {/if}
   </div>
+
+  {#if collection.closed && until === ""}
+    <p class="hint" data-testid="reopen-hint">Der Tag dieser Sammlung ist vorbei. Wähle, bis zum Ende welches Tages sie wieder offen sein soll.</p>
+  {/if}
 
   {#if collection.closing_set_by_admin}
     <div>

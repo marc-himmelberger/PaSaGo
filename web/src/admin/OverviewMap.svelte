@@ -38,6 +38,11 @@
     m.addLayer({ id: "area-fill", type: "fill", source: "areas", paint: { "fill-color": ["get", "color"], "fill-opacity": 0.1 } });
     m.addLayer({ id: "area-line", type: "line", source: "areas", paint: { "line-color": ["get", "color"], "line-width": 2 } });
     for (const layer of collectionPieceLayers()) m.addLayer(layer);
+    // Zoomed out, vehicle names overlap into a blob: show icons only (the name is the tooltip and
+    // listed under the map) until the map is zoomed in close enough.
+    const compact = () => m.getContainer().classList.toggle("compact-vehicles", m.getZoom() < 16);
+    m.on("zoom", compact);
+    compact();
     ready = true;
   }
 
@@ -93,7 +98,10 @@
       el.classList.add("vehicle-marker");
       el.classList.toggle("outdated", v.position.outdated);
       el.innerHTML = iconSvg(v.icon, 28);
-      el.append(` ${v.team_name}`);
+      const name = document.createElement("span");
+      name.className = "vehicle-name";
+      name.textContent = ` ${v.team_name}`;
+      el.append(name);
       el.title = v.team_name;
       marker.setLngLat([v.position.lon, v.position.lat]);
     }
@@ -132,6 +140,9 @@
   }
   .overview-map :global(.mapframe) {
     flex: 1;
+  }
+  .overview-map :global(.compact-vehicles .vehicle-name) {
+    display: none;
   }
   ul {
     display: flex;

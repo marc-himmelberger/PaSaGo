@@ -318,7 +318,7 @@ test.describe("on a tablet in portrait, with touch", () => {
     await map.tap({ position: await pointOn(map, 8.0004, 47.00008) });
     await expect(page.getByTestId("selected-piece")).toContainText("Kurzgasse");
     expect(await tooSmall(page), "editor with a piece selected").toEqual([]);
-    await page.getByRole("button", { name: "Aufheben" }).click();
+    await page.getByRole("button", { name: "Auswahl aufheben" }).click();
     await page.getByRole("button", { name: "Gebiet zeichnen" }).click();
     expect(await tooSmall(page), "editor while drawing").toEqual([]);
 

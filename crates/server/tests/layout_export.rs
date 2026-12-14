@@ -209,7 +209,10 @@ async fn importing_an_export_adds_a_new_identical_layout_and_leaves_existing_one
 
     // The name is taken already: the copy gets a free one (see layout_names_are_unique below).
     let mut copy_doc = export(&api, copy).await;
-    assert_eq!(copy_doc["name"], format!("{} (2)", doc["name"].as_str().unwrap()));
+    assert_eq!(
+        copy_doc["name"],
+        format!("{} (2)", doc["name"].as_str().unwrap())
+    );
     copy_doc["name"] = doc["name"].clone();
     assert_eq!(copy_doc, doc);
     let after = api.call("GET", &format!("/layouts/{original}"), None).await;
@@ -245,7 +248,11 @@ async fn importing_twice_adds_two_layouts_with_different_names() {
     let base = doc["name"].as_str().unwrap();
     assert_eq!(
         names,
-        vec![base.to_owned(), format!("{base} (2)"), format!("{base} (3)")]
+        vec![
+            base.to_owned(),
+            format!("{base} (2)"),
+            format!("{base} (3)")
+        ]
     );
 }
 
@@ -256,24 +263,42 @@ async fn layout_names_are_unique_within_a_municipality() {
         let api = &api;
         async move {
             let (status, v) = api
-                .call("POST", "/municipalities/1/layouts", Some(json!({"name": name})))
+                .call(
+                    "POST",
+                    "/municipalities/1/layouts",
+                    Some(json!({"name": name})),
+                )
                 .await;
             assert_eq!(status, StatusCode::CREATED);
-            (v["id"].as_i64().unwrap(), v["name"].as_str().unwrap().to_owned())
+            (
+                v["id"].as_i64().unwrap(),
+                v["name"].as_str().unwrap().to_owned(),
+            )
         }
     };
     let (_, first) = create("Verein A").await;
     let (_, second) = create("verein a ").await;
     let (id3, third) = create("Verein A").await;
-    assert_eq!((first.as_str(), second.as_str(), third.as_str()), ("Verein A", "verein a (2)", "Verein A (3)"));
+    assert_eq!(
+        (first.as_str(), second.as_str(), third.as_str()),
+        ("Verein A", "verein a (2)", "Verein A (3)")
+    );
 
     // Renaming to a taken name appends a number; keeping the own name is fine.
     let (_, renamed) = api
-        .call("PATCH", &format!("/layouts/{id3}"), Some(json!({"name": "Verein A"})))
+        .call(
+            "PATCH",
+            &format!("/layouts/{id3}"),
+            Some(json!({"name": "Verein A"})),
+        )
         .await;
     assert_eq!(renamed["name"], "Verein A (3)");
     let (_, renamed) = api
-        .call("PATCH", &format!("/layouts/{id3}"), Some(json!({"name": "Verein B"})))
+        .call(
+            "PATCH",
+            &format!("/layouts/{id3}"),
+            Some(json!({"name": "Verein B"})),
+        )
         .await;
     assert_eq!(renamed["name"], "Verein B");
 }
@@ -453,7 +478,11 @@ async fn importing_an_older_export_on_a_newer_version_lists_the_changed_pieces()
     let mittelweg = entries.iter().find(|p| p["way"] == 1003).unwrap();
     assert_eq!(mittelweg["marking"], "no_entrances");
     // The review can be drawn on a map: every changed piece carries its old geometry.
-    assert!(entries.iter().all(|p| p["geometry"].as_array().is_some_and(|g| g.len() >= 2)));
+    assert!(
+        entries
+            .iter()
+            .all(|p| p["geometry"].as_array().is_some_and(|g| g.len() >= 2))
+    );
 
     // Unchanged pieces keep their assignment on the new version's pieces.
     let copy = created["id"].as_i64().unwrap();
@@ -497,11 +526,13 @@ async fn an_export_without_geometry_is_compared_with_the_stored_older_version() 
         vec![(1002, 0), (1003, 0), (1003, 1), (1003, 2)]
     );
     // The geometry then comes from the stored older version.
-    assert!(created["review"]["changed"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|p| p["geometry"].as_array().is_some_and(|g| g.len() >= 2)));
+    assert!(
+        created["review"]["changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["geometry"].as_array().is_some_and(|g| g.len() >= 2))
+    );
 }
 
 #[tokio::test]

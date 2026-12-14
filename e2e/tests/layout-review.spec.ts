@@ -66,11 +66,19 @@ test("importing an older export on a newer street data version lists the changed
 
   const review = municipality.getByTestId("review");
   await expect(review).toContainText("Geänderte Stücke prüfen");
-  const pieces = review.getByTestId("changed-piece");
-  await expect(pieces).toHaveCount(2);
-  await expect(pieces.filter({ hasText: "Kurzgasse" })).toContainText("Gebiet Nord");
-  await expect(pieces.filter({ hasText: "Mittelweg" })).toContainText("keine Hauseingänge");
+  await expect(review.getByTestId("review-summary")).toContainText("2 Stücke in 2 Strassen");
+  const streets = review.getByTestId("changed-street");
+  await expect(streets).toHaveCount(2);
+  await expect(streets.filter({ hasText: "Kurzgasse" })).toContainText("Gebiet Nord");
+  await expect(streets.filter({ hasText: "Mittelweg" })).toContainText("keine Hauseingänge");
   await expect(review).not.toContainText("Hauptstrasse");
+  // No technical ids unless the details are opened.
+  await expect(review.getByTestId("changed-piece").first()).toBeHidden();
+  // The changed pieces are drawn on a map; a click on a street zooms to it.
+  await expect(review.getByTestId("review-map")).toHaveAttribute("data-ready", "true");
+  const kurzgasse = streets.filter({ hasText: "Kurzgasse" }).getByRole("button");
+  await kurzgasse.click();
+  await expect(kurzgasse).toHaveAttribute("aria-pressed", "true");
 
   await review.getByRole("button", { name: "Prüfung abschliessen" }).click();
   await expect(review).toHaveCount(0);
