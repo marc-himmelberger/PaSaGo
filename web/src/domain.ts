@@ -12,6 +12,7 @@ import init, {
   queue_push_position,
   rank_areas,
   tap_targets,
+  choose_tap,
   range_targets,
   both_halves,
   merge_targets,
@@ -35,6 +36,8 @@ export async function loadDomain(): Promise<{
   collectedAreas: (logJson: string, piecesJson: string) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
+  /** Which street a tap means (see `domain::tap::choose_tap`): `[{way, index, distance}]` in, `{kind: "none"|"pick"|"ask", ...}` out. */
+  chooseTap: (candidatesJson: string) => string;
   /** Starts a run in `"collect"` or `"control"` mode on the collection's pieces (JSON, as for `tapTargets`). */
   startRun: (mode: string, piecesJson: string) => GpsRun;
   /** The pieces a drag along a street marks (see `domain::range`): `{way, from, to, side?, both_halves?}`. */
@@ -68,6 +71,7 @@ export async function loadDomain(): Promise<{
     history,
     collectedAreas: collected_areas,
     tapTargets: tap_targets,
+    chooseTap: choose_tap,
     rangeTargets: range_targets,
     bothHalves: both_halves,
     mergeTargets: merge_targets,

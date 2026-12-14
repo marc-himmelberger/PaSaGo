@@ -106,12 +106,12 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
 
   // 3. Halves: Kurzgasse piece 0 is a border piece. One half alone, then both together.
   const east = screenOf(anna, center, 8.0003953, 47.00008);
-  await anna.mouse.click(east.x + 6, east.y);
+  await anna.mouse.click(east.x + 2, east.y);
   await expect(anna.getByTestId("mark-feedback")).toContainText("Kurzgasse markiert");
   await expect.poll(async () => (await halves(1002, 0)).status_right, { timeout: 10_000 }).toBe("collected");
   expect((await halves(1002, 0)).status).toBe("open");
   await anna.getByTestId("both-halves-toggle").check();
-  await anna.mouse.click(east.x - 6, east.y);
+  await anna.mouse.click(east.x - 2, east.y);
   await expect.poll(async () => (await halves(1002, 0)).status, { timeout: 10_000 }).toBe("collected");
   expect((await halves(1002, 0)).status_right).toBe("collected");
 });

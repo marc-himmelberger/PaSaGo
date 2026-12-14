@@ -66,10 +66,40 @@ pub fn app(store: SharedStore, dirs: &AppDirs) -> Router {
         .nest("/api", crate::oplog::router(store.clone()))
         .nest("/api", crate::positions::router(store))
         .fallback_service(ServeDir::new(&dirs.web))
+        .layer(axum::middleware::from_fn(cache_headers))
         // Scripts, WASM, styles and JSON are compressed (gzip or brotli, as the browser accepts).
         // The tile file is added after the layer: PMTiles reads exact byte ranges of it.
         .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(NotPartial)))
         .nest_service("/tiles", ServeDir::new(&dirs.tiles))
+}
+
+/// Cache headers for the built web page: files under `assets/` carry a content hash in their name
+/// (Vite), so they never change and are cached for a year; the page itself (`/`, `*.html`, and the
+/// page served for any other path) is always revalidated, so a new build is picked up at once.
+async fn cache_headers(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let path = request.uri().path().to_owned();
+    let mut response = next.run(request).await;
+    let page = path == "/"
+        || std::path::Path::new(&path)
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("html"));
+    let value = if path.starts_with("/assets/") && response.status() == StatusCode::OK {
+        Some("public, max-age=31536000, immutable")
+    } else if page && response.status() == StatusCode::OK {
+        Some("no-cache")
+    } else {
+        None
+    };
+    if let Some(value) = value {
+        response.headers_mut().insert(
+            axum::http::header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static(value),
+        );
+    }
+    response
 }
 
 /// Never compress a partial response (`206`, `Content-Range`): its bytes are addressed exactly.

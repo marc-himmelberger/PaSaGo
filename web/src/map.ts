@@ -199,20 +199,26 @@ export const SNAP_PX = HIT_WIDTH_PX / 2;
 
 type Point = { x: number; y: number };
 
+/** A piece near a tap: its screen distance and the side of its line the tap was on. */
+export type NearPiece<T> = { feature: T; side: "left" | "right"; distance: number };
+
 /**
- * The tapped piece among the candidates the hit layer found: the one whose line is nearest to
- * the tap (streets can be closer together than a finger is wide). `side` tells on which side of
- * the line (seen in the direction of the piece) the tap was, which picks the half of a border piece.
+ * The pieces within reach of a tap, nearest first, each with its distance to the tap (streets can
+ * be closer together than a finger is wide). `side` tells on which side of the line (seen in the
+ * direction of the piece) the tap was, which picks the half of a border piece. Wrong-street guard:
+ * a piece further than `maxDistance` from the tap is not within reach. Which one is meant is the
+ * domain's decision (`chooseTap`).
  */
-export function nearestPiece<T extends { geometry: { coordinates: [number, number][] } }>(
+export function piecesNear<T extends { geometry: { coordinates: [number, number][] } }>(
   tap: Point,
   candidates: T[],
   project: (lonLat: [number, number]) => Point,
   maxDistance = SNAP_PX,
-): { feature: T; side: "left" | "right" } | undefined {
-  let best: { feature: T; side: "left" | "right"; distance: number } | undefined;
+): NearPiece<T>[] {
+  const found: NearPiece<T>[] = [];
   for (const feature of candidates) {
     const line = feature.geometry.coordinates.map(project);
+    let best: NearPiece<T> | undefined;
     for (let i = 0; i + 1 < line.length; i++) {
       const [a, b] = [line[i], line[i + 1]];
       const [dx, dy] = [b.x - a.x, b.y - a.y];
@@ -224,9 +230,19 @@ export function nearestPiece<T extends { geometry: { coordinates: [number, numbe
       const side = dx * (tap.y - py) - dy * (tap.x - px) >= 0 ? "right" : "left";
       if (!best || distance < best.distance) best = { feature, side, distance };
     }
+    if (best && best.distance <= maxDistance) found.push(best);
   }
-  // Wrong-street guard: a tap further than `maxDistance` from every line marks nothing.
-  return best && best.distance <= maxDistance ? { feature: best.feature, side: best.side } : undefined;
+  return found.sort((x, y) => x.distance - y.distance);
+}
+
+/** The nearest piece within reach of a tap (the layout editor picks without asking). */
+export function nearestPiece<T extends { geometry: { coordinates: [number, number][] } }>(
+  tap: Point,
+  candidates: T[],
+  project: (lonLat: [number, number]) => Point,
+  maxDistance = SNAP_PX,
+): { feature: T; side: "left" | "right" } | undefined {
+  return piecesNear(tap, candidates, project, maxDistance)[0];
 }
 
 /** The font the street names use; its glyphs are `web/public/fonts/<name>/0-255.pbf` (Noto Sans, OFL). */

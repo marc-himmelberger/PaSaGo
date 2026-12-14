@@ -76,6 +76,16 @@ pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError>
     domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// Which street a tap means (see `domain::tap::choose_tap`): candidates as JSON `[{way, index, distance}]`;
+/// returns `{"kind":"none"|"pick"|"ask", ...}` as JSON.
+///
+/// # Errors
+/// If the candidates are not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn choose_tap(candidates_json: &str) -> Result<String, JsError> {
+    domain::tap::choose_tap_json(candidates_json).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The areas each vehicle collected in (see `domain::own_areas`), for the own-area notice:
 /// `log_json` is the operation log, `pieces_json` the collection's pieces as for `tap_targets`;
 /// returns `{vehicle id: [area id]}` as JSON.

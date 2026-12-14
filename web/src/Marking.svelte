@@ -12,9 +12,10 @@
   import { onMount } from "svelte";
   import type maplibregl from "maplibre-gl";
   import { loadDomain } from "./domain";
-  import { HIT_LAYER, nearestPiece } from "./map";
+  import { HIT_LAYER, piecesNear } from "./map";
   import { showToast } from "./toast.svelte";
   import { portal } from "./portal";
+  import { TAP_HINT } from "./hints";
   import { markedToast } from "./undo";
   import { getLog, type CollectionState, type PieceTarget } from "./oplog";
 
@@ -26,6 +27,8 @@
     me,
     tool = $bindable("tap"),
     streetNames = $bindable({}),
+    multi = $bindable(false),
+    selected = $bindable(0),
     onMarked,
     onState,
   }: {
@@ -39,6 +42,10 @@
     tool?: "tap" | "drag";
     /** Street names by OSM way id, for the History. */
     streetNames?: Record<number, string>;
+    /** Whether several streets are chosen before they are marked (the page shows a hint while none is). */
+    multi?: boolean;
+    /** How many streets are selected, not yet marked. */
+    selected?: number;
     /** Called after something was marked by hand. */
     onMarked?: () => void;
     /** Called with every new state of the operation log. */
@@ -65,7 +72,6 @@
   let features: Feature[] = [];
   let wireJson = "[]";
   const log = $derived(getLog(token, session, me));
-  let multi = $state(false);
   let both = $state(false);
   let selection = $state<{ label: string; targets: PieceTarget[] }[]>([]);
   let preview = new Set<string>();
@@ -116,20 +122,30 @@
     }));
   }
 
-  /** The street piece under a screen point (and the side of its line), if any. */
-  function pick(point: { x: number; y: number }) {
-    if (!map) return undefined;
+  type Found = { props: Props; side: "left" | "right" | undefined; distance: number };
+
+  /** The street pieces within reach of a screen point, nearest first (each with the side of its line). */
+  function pickAll(point: { x: number; y: number }): Found[] {
+    if (!map) return [];
     const keys = new Set(
       map.queryRenderedFeatures(point as never, { layers: [HIT_LAYER] }).map((f) => `${f.properties.way}:${f.properties.index}`),
     );
     const candidates = features.filter((f) => keys.has(`${f.properties.way}:${f.properties.index}`));
     const m = map;
-    const found = nearestPiece(point, candidates, (p) => m.project(p));
-    if (!found) return undefined;
-    const props = found.feature.properties;
-    const isBorder = props.left_area_id !== null || props.right_area_id !== null;
-    return { props, side: isBorder ? found.side : undefined };
+    return piecesNear(point, candidates, (p) => m.project(p)).map((n) => {
+      const props = n.feature.properties;
+      const isBorder = props.left_area_id !== null || props.right_area_id !== null;
+      return { props, side: isBorder ? n.side : undefined, distance: n.distance };
+    });
   }
+
+  /** The nearest street piece under a screen point (and the side of its line), if any. */
+  function pick(point: { x: number; y: number }) {
+    return pickAll(point)[0];
+  }
+
+  /** Two streets about equally near the tap: the participant says which one was meant. */
+  let ask = $state<{ first: Found; second: Found } | undefined>();
 
   async function send(targets: PieceTarget[], what: string) {
     // Marking what is already marked changes nothing: say so, offer no Rückgängig (the domain decides).
@@ -181,18 +197,44 @@
 
   async function tap(event: maplibregl.MapMouseEvent) {
     if (!map || closed || Date.now() < ignoreClicksUntil) return;
-    const found = pick(event.point);
-    if (!found) {
+    const near = pickAll(event.point);
+    if (near.length === 0) {
       clearCandidate();
+      ask = undefined;
       showToast({ text: "Keine Strasse getroffen. Tippe näher an die Linie.", testid: "no-street", ms: 2500 });
       return;
     }
-    const { props, side } = found;
+    // The domain decides whether one street is clearly meant or the participant has to say which.
     const domain = await loadDomain();
+    const choice: { kind: "none" } | { kind: "pick"; way: number; index: number } | { kind: "ask"; first: { way: number; index: number }; second: { way: number; index: number } } =
+      JSON.parse(domain.chooseTap(JSON.stringify(near.map((n) => ({ way: n.props.way, index: n.props.index, distance: n.distance })))));
+    const same = (n: Found, t: { way: number; index: number }) => n.props.way === t.way && n.props.index === t.index;
+    if (choice.kind === "ask") {
+      const first = near.find((n) => same(n, choice.first));
+      const second = near.find((n) => same(n, choice.second));
+      if (first && second) {
+        clearCandidate();
+        ask = { first, second };
+        return;
+      }
+    }
+    ask = undefined;
+    await mark(near[0]);
+  }
+
+  /** Marks (or selects) the street section of a found piece. */
+  async function mark(found: Found) {
+    const domain = await loadDomain();
+    const { props, side } = found;
     const tapJson = JSON.stringify({ way: props.way, index: props.index, ...(side ? { side } : {}) });
     let targets: PieceTarget[] = JSON.parse(domain.tapTargets(wireJson, tapJson));
     if (both) targets = JSON.parse(domain.bothHalves(JSON.stringify(targets)));
     await chosen(targets, props.street ?? "Strasse");
+  }
+
+  function answer(found: Found) {
+    ask = undefined;
+    void mark(found);
   }
 
   function clearCandidate() {
@@ -346,6 +388,22 @@
   $effect(() => {
     if (!multi && selection.length > 0) clearSelection();
   });
+  $effect(() => {
+    selected = selection.length;
+  });
+  $effect(() => {
+    if (closed || !multi) ask = undefined;
+  });
+
+  // Toasts sit above the selection bar: its height (plus the gap) is published as a CSS variable.
+  let barHeight = $state(0);
+  $effect(() => {
+    const root = document.querySelector<HTMLElement>(".pa");
+    if (!root) return;
+    if (selection.length > 0 && barHeight > 0) root.style.setProperty("--selection-h", `${barHeight + 8}px`);
+    else root.style.removeProperty("--selection-h");
+    return () => root.style.removeProperty("--selection-h");
+  });
 </script>
 
 <section class="marking" data-testid="marking">
@@ -365,7 +423,7 @@
     </div>
     <p class="muted hint">
       {#if tool === "tap"}
-        Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren. Die Karte verschiebst du mit dem Finger.
+        {TAP_HINT} Die Karte verschiebst du mit dem Finger.
       {:else}
         Ziehe mit dem Finger auf einer Strasse entlang, um nur diesen Bereich zu markieren. Ziehst du neben einer Strasse, verschiebst du die Karte.
       {/if}
@@ -387,14 +445,30 @@
   <p class="candidate" data-testid="street-chip" role="status" use:portal>{candidate}</p>
 {/if}
 
-<!-- Outside the sheet: its content is inert while the sheet is closed, and the bar must work then (US 27). -->
-{#if multi && !closed}
-  <div class="selection" use:portal data-testid="selection" data-count={selection.length} role="status">
+<!-- Outside the sheet: its content is inert while the sheet is closed, and the bar must work then (US 27).
+     An empty selection shows no bar (the page shows a hint instead): after a confirm the toast with its
+     "Rückgängig" is not covered. -->
+{#if multi && !closed && selection.length > 0}
+  <div class="selection" use:portal data-testid="selection" data-count={selection.length} role="status" bind:clientHeight={barHeight}>
     <span class="count" data-testid="selection-count">
-      {selection.length === 0 ? "Tippe Strassen an" : selection.length === 1 ? "1 Strasse" : `${selection.length} Strassen`}
+      {selection.length === 1 ? "1 Strasse" : `${selection.length} Strassen`}
     </span>
-    <button type="button" class="primary" disabled={selection.length === 0} onclick={confirmSelection} data-testid="selection-confirm">Bestätigen</button>
-    <button type="button" disabled={selection.length === 0} onclick={clearSelection} data-testid="selection-clear">Verwerfen</button>
+    <button type="button" class="primary" onclick={confirmSelection} data-testid="selection-confirm">Bestätigen</button>
+    <button type="button" onclick={clearSelection} data-testid="selection-clear">Verwerfen</button>
+  </div>
+{/if}
+
+{#if ask && !closed}
+  <div class="ask" use:portal data-testid="street-ask" role="group" aria-label="Welche Strasse meinst du?">
+    <p class="question">
+      Meintest du <strong>{ask.first.props.street ?? "Strasse ohne Namen"}</strong> oder
+      <strong>{ask.second.props.street ?? "Strasse ohne Namen"}</strong>?
+    </p>
+    <div class="answers">
+      <button type="button" class="primary" data-testid="ask-first" onclick={() => answer(ask!.first)}>{ask.first.props.street ?? "Strasse ohne Namen"}</button>
+      <button type="button" class="primary" data-testid="ask-second" onclick={() => answer(ask!.second)}>{ask.second.props.street ?? "Strasse ohne Namen"}</button>
+      <button type="button" class="quiet" data-testid="ask-cancel" onclick={() => (ask = undefined)}>Abbrechen</button>
+    </div>
   </div>
 {/if}
 
@@ -448,7 +522,7 @@
     z-index: 31;
     left: 8px;
     right: 64px;
-    bottom: calc(var(--dock-h) + var(--lift) + 10px);
+    bottom: calc(var(--dock-h) + var(--lift) + 10px + var(--attr-clear));
     display: flex;
     align-items: center;
     gap: 8px;
@@ -490,6 +564,48 @@
       left: calc(var(--zone-w) + 16px);
       transform: none;
       bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  .ask {
+    position: fixed;
+    z-index: 45;
+    left: 8px;
+    right: 64px;
+    bottom: calc(var(--dock-h) + var(--lift) + 10px + var(--attr-clear));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 16px;
+    background: #fff;
+    border: 3px solid #ff9800;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+  .question {
+    font-weight: 600;
+  }
+  .answers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .answers .quiet {
+    flex: 1 1 100%;
+    min-height: 44px;
+  }
+  .answers .primary {
+    flex: 1 1 8rem;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+    .ask {
+      left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
+      right: auto;
+      width: min(28rem, calc(100vw - var(--zone-w) - 88px));
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     }
   }
   .count {

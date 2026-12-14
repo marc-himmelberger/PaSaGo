@@ -17,6 +17,7 @@
     zoneHeight = $bindable(0),
     scrollKey,
     fitTo,
+    keepMap,
     tabs,
     children,
   }: {
@@ -29,11 +30,14 @@
     scrollKey?: string;
     /** A CSS selector: when it matches, the open sheet is only as tall as the page down to that element (a compact first step on a small screen). */
     fitTo?: string;
+    /** The share of the window (0 to 1) the map keeps free while a compact step is shown on a phone; the page scrolls inside the sheet. */
+    keepMap?: number;
     tabs: Snippet;
     children: Snippet;
   } = $props();
 
   /** The natural height of the page shown: a short page does not open a tall sheet over the map. */
+  let viewH = $state(0);
   let innerHeight = $state(0);
   let innerEl = $state<HTMLDivElement>();
   let fitHeight = $state<number | undefined>();
@@ -56,6 +60,7 @@
       zoneHeight,
       Math.max(Math.round(zoneHeight * 0.74), 320),
       Math.max(PEEK + 120, PEEK + (fitHeight === undefined ? CONTENT_CHROME + innerHeight : 12 + fitHeight)),
+      fitHeight !== undefined && keepMap !== undefined ? Math.max(PEEK + 120, zoneHeight - keepMap * viewH) : Infinity,
     ),
     full: zoneHeight,
   });
@@ -114,6 +119,8 @@
     else if (event.key === "ArrowDown") snap = snap === "full" ? "half" : "peek";
   }
 </script>
+
+<svelte:window bind:innerHeight={viewH} />
 
 <div class="zone" bind:clientHeight={zoneHeight}>
   <section

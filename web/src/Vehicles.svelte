@@ -238,7 +238,7 @@
     font-size: 1.1875rem;
   }
   /* A short screen: the first step is a compact card, so the map keeps 40 % of the screen. */
-  @media (max-height: 700px) {
+  @media (max-height: 900px) {
     .next {
       gap: 2px;
       padding: 6px 12px;
