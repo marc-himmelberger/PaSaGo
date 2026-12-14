@@ -7,6 +7,7 @@ Notes for building on area layouts and areas (PRD FR-3, FR-6a; ADR 0005). Terms 
 - Storage (`server::store`): tables `area_layout`, `area`, `piece_area` (`layout_id, piece_id -> area_id`; a piece without a row has no area). Deleting a layout cascades to its areas and assignments only. Collections will copy their own snapshot (FR-7), so deleting a layout cannot affect them.
 - Admin routes (all in `server::admin::router`, code in `crates/server/src/admin/layouts.rs`, password required):
   - `GET|POST /municipalities/{id}/layouts` (`{name, version_id?}`)
+  - Layout names are unique per municipality, ignoring case and surrounding blanks. If a name is already taken when a layout is created, imported or renamed, the server appends " (2)", " (3)", ... (the first free one) and returns the name it stored. A layout keeps its own name when it is renamed to the same name.
   - `GET|PATCH|DELETE /layouts/{id}` (`GET` returns areas with polygons and all pieces of the version as GeoJSON with `way`, `index`, `street`, `area_id`)
   - `POST /layouts/{id}/areas`, `PUT|DELETE /layouts/{id}/areas/{area_id}` (`{name, polygon}`)
   - `PUT /layouts/{id}/pieces/{way}/{index}/area` (`{area_id}`, `null` for no area)

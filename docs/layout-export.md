@@ -51,7 +51,7 @@ Unknown extra fields are ignored by the importer, so later versions may add fiel
 
 - The municipality's `osm_relation_id` must equal the export's. A layout is imported onto the street data version with number `street_data_version`; if the municipality has no such version the import is rejected. A layout is never silently moved to another version (ADR 0005): only if the caller asks for another version (`?version=`; the admin page always asks for the latest) the layout is created there, see the next section.
 - Every piece reference must exist in that version, area ids must be unique and referenced areas must exist, polygons must be valid, markings known, and no piece may appear twice. Otherwise the whole import is rejected.
-- The new layout gets the exported name; it is a separate layout and independent of the original.
+- The new layout gets the exported name; if the municipality already has a layout of that name (ignoring case and surrounding blanks), the name gets the suffix " (2)", " (3)", ... (the first free one), as for creating and renaming layouts. Besides that, it is a separate layout and independent of the original.
 
 Code: `crates/server/src/layout_format.rs` (format types and `export_layout`), `crates/server/src/store/layout_import.rs` (`Store::import_layout`), `crates/server/src/admin/layout_transfer.rs` (routes). Web: export and import controls in `web/src/admin/LayoutList.svelte`. Tests: `crates/server/tests/layout_export.rs` (round trip on the demo municipality), `e2e/tests/layout-transfer.spec.ts`.
 
