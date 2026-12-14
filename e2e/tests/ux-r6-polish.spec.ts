@@ -170,6 +170,10 @@ test("a tap between two streets asks which one was meant; a clear tap marks at o
   await expect(page.getByTestId("street-ask")).toContainText("Meintest du");
   expect(await collected(page)).toBe(0);
   await shot(page, "ask");
+  // The question stays while the page reloads the collection in the background (every 5 s), however slow the phone.
+  await page.waitForResponse((r) => r.url().endsWith(`/api/collections/${c.token}`) && r.request().method() === "GET", { timeout: 10_000 });
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("street-ask")).toBeVisible();
   await page.getByTestId("ask-cancel").tap();
   await expect(page.getByTestId("street-ask")).toHaveCount(0);
   expect(await collected(page)).toBe(0);

@@ -391,8 +391,11 @@
   $effect(() => {
     selected = selection.length;
   });
+  // Only a closing drops the question. The page reloads the collection every 5 s and hands `closed`
+  // down again each time, so this effect re-runs on every reload: it must not clear the question
+  // while the collection stays open (it would vanish under the finger).
   $effect(() => {
-    if (closed || !multi) ask = undefined;
+    if (closed) ask = undefined;
   });
 
   // Toasts sit above the selection bar: its height (plus the gap) is published as a CSS variable.
