@@ -4,3 +4,9 @@ dist
 .env
 *.db
 *.db-*
+web/src/wasm
+web/src/demo/wasm
+web/dist-demo
+e2e/test-results
+e2e/playwright-report
+local/

@@ -9,6 +9,10 @@
 - If a term you need is missing or seems wrong, raise it and update the glossary first. Do not invent a new term silently.
 - If a document contradicts the glossary, the glossary wins.
 
+## UI work
+
+Before changing participant or admin UI read [`docs/ux-guidelines.md`](docs/ux-guidelines.md): the decided layout, the review method (mobile emulation, measured audits, re-audit rounds on real data) and the engineering lessons.
+
 ## Engineering rules
 
 Architecture decisions are in `docs/adr/`, the milestone order in `docs/roadmap.md`, requirements in `docs/product/PRD.md`.

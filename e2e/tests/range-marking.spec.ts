@@ -1,0 +1,117 @@
+import { expect, test, type Page } from "@playwright/test";
+import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { closeMenu, openMenu, openTab, readPad, screenOf } from "../helpers";
+
+test.use({ baseURL: DEMO_URL });
+
+const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
+
+test("range drag, multi-street selection and border halves (FR-23, FR-24)", async ({ request, browser }) => {
+  test.setTimeout(120_000);
+  // Nord: Hauptstrasse (way 1001, 10 pieces of 10 m) and Kurzgasse (1002); Süd: Mittelweg (1003).
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Reichweite" } })
+  ).json();
+  const areaIds: number[] = [];
+  for (const [name, w, e] of [
+    ["Nord", 7.9998, 8.0006],
+    ["Süd", 8.0006, 8.004],
+  ] as const) {
+    const area = await (
+      await request.post(`/api/admin/layouts/${layout.id}/areas`, {
+        headers: AUTH,
+        data: { name, polygon: [[w, 46.999], [e, 46.999], [e, 47.002], [w, 47.002]] },
+      })
+    ).json();
+    areaIds.push(area.id);
+  }
+  await request.put(`/api/admin/layouts/${layout.id}/pieces/1002/0/halves`, {
+    headers: AUTH,
+    data: { left: areaIds[0], right: areaIds[1] },
+  });
+  const collection = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-06-15" } })
+  ).json();
+
+  async function window(nickname: string) {
+    const context = await browser.newContext({ baseURL: DEMO_URL });
+    const page = await context.newPage();
+    await page.goto(collection.join_path);
+    await page.getByTestId("nickname").fill(nickname);
+    await page.getByRole("button", { name: "Beitreten" }).click();
+    await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+    await readPad(page);
+    await expect(page.getByTestId("overall-progress")).toBeVisible();
+    return page;
+  }
+  const anna = await window("Anna");
+  const ben = await window("Ben");
+
+  const session = await anna.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
+  const headers = { "X-Session": session! };
+  const view = await (await request.get(`/api/collections/${collection.token}`, { headers })).json();
+  const center = view.collection_point as { lon: number; lat: number };
+  const collected = async (page: Page) =>
+    Number(await page.getByTestId("overall-progress").getAttribute("data-collected-m"));
+  const halves = async (way: number, index: number) => {
+    const pieces = await (await request.get(`/api/collections/${collection.token}/pieces`, { headers })).json();
+    return pieces.features.find((f: { properties: { way: number; index: number } }) => f.properties.way === way && f.properties.index === index)
+      .properties as { status: string; status_right: string };
+  };
+
+  // 1. Range: dragging from piece 2 to piece 6 of Hauptstrasse marks only those five pieces (50 m).
+  await openTab(anna, "tools");
+  await anna.getByTestId("tool-drag").check();
+  const from = screenOf(anna, center, 8.0, 47.00025);
+  const to = screenOf(anna, center, 8.0, 47.0006);
+  await anna.mouse.move(from.x, from.y);
+  await anna.mouse.down();
+  await anna.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await anna.mouse.move(to.x, to.y, { steps: 4 });
+  await anna.mouse.up();
+  await expect(anna.getByTestId("mark-feedback")).toContainText("Hauptstrasse (Bereich) markiert");
+  await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(49);
+  expect(await collected(ben)).toBeLessThan(51);
+  await openMenu(anna, "history");
+  await expect(anna.getByTestId("history-entry")).toHaveCount(1);
+  await closeMenu(anna);
+
+  // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
+  // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
+  await anna.waitForTimeout(500);
+  await anna.getByTestId("tool-tap").check();
+  await anna.getByTestId("multi-toggle").check();
+  const before = await collected(anna);
+  const tapHaupt = screenOf(anna, center, 8.0, 47.0008);
+  await anna.mouse.click(tapHaupt.x, tapHaupt.y);
+  const tapMittel = screenOf(anna, center, 8.0007905, 47.00012);
+  await anna.mouse.click(tapMittel.x, tapMittel.y);
+  await expect(anna.getByTestId("selection")).toHaveAttribute("data-count", "2");
+  await anna.waitForTimeout(500);
+  expect(await collected(anna)).toBe(before); // nothing is marked before confirming
+  await anna.getByTestId("selection-confirm").click();
+  await expect(anna.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
+  await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(before + 50);
+  await openMenu(anna, "history");
+  await expect(anna.getByTestId("history-entry")).toHaveCount(2); // one entry for the whole selection
+
+  // Undoing the selection reverts both streets at once.
+  const marked = await collected(anna);
+  await anna.getByTestId("history-open").first().click();
+  await anna.getByTestId("undo").first().click();
+  await closeMenu(anna);
+  await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeCloseTo(before, 0);
+  expect(marked).toBeGreaterThan(before);
+  await anna.getByTestId("multi-toggle").uncheck();
+
+  // 3. Halves: Kurzgasse piece 0 is a border piece. One half alone, then both together.
+  const east = screenOf(anna, center, 8.0003953, 47.00008);
+  await anna.mouse.click(east.x + 2, east.y);
+  await expect(anna.getByTestId("mark-feedback")).toContainText("Kurzgasse markiert");
+  await expect.poll(async () => (await halves(1002, 0)).status_right, { timeout: 10_000 }).toBe("collected");
+  expect((await halves(1002, 0)).status).toBe("open");
+  await anna.getByTestId("both-halves-toggle").check();
+  await anna.mouse.click(east.x - 2, east.y);
+  await expect.poll(async () => (await halves(1002, 0)).status, { timeout: 10_000 }).toBe("collected");
+  expect((await halves(1002, 0)).status_right).toBe("collected");
+});

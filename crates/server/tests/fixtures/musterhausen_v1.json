@@ -1,0 +1,131 @@
+{
+ "version": 0.6,
+ "generator": "hand-written fictional fixture (Musterhausen)",
+ "elements": [
+  {
+   "type": "way",
+   "id": 1001,
+   "tags": {
+    "highway": "residential",
+    "name": "Hauptstrasse"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0
+    },
+    {
+     "lat": 47.0008993,
+     "lon": 8.0
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1002,
+   "tags": {
+    "highway": "residential",
+    "name": "Kurzgasse"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0003953
+    },
+    {
+     "lat": 47.0001619,
+     "lon": 8.0003953
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1003,
+   "tags": {
+    "highway": "residential",
+    "name": "Mittelweg"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0007905
+    },
+    {
+     "lat": 47.0002518,
+     "lon": 8.0007905
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1004,
+   "tags": {
+    "highway": "residential",
+    "name": "Bogenstrasse"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0011858
+    },
+    {
+     "lat": 47.0002698,
+     "lon": 8.0011858
+    },
+    {
+     "lat": 47.0002698,
+     "lon": 8.001581
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1005,
+   "tags": {
+    "highway": "service"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0019763
+    },
+    {
+     "lat": 47.0003597,
+     "lon": 8.0019763
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1006,
+   "tags": {
+    "highway": "residential",
+    "name": "Punktweg"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.002635
+    }
+   ]
+  },
+  {
+   "type": "way",
+   "id": 1007,
+   "tags": {
+    "highway": "residential",
+    "name": "Dorfweg"
+   },
+   "geometry": [
+    {
+     "lat": 47.0,
+     "lon": 8.0032938
+    },
+    {
+     "lat": 47.0,
+     "lon": 8.0032938
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,19 @@
+# Example for a small VM (see docs/deployment.md). Copy to compose.yaml and adapt.
+# The admin password is NOT in this file: put it into the environment of the
+# `docker compose` call or into an untracked `.env` file next to this file:
+#   PASAGO_ADMIN_PASSWORD=<long random secret>
+services:
+  pasago:
+    build: .          # or: image: <your registry>/pasago:<tag>
+    restart: unless-stopped
+    environment:
+      PASAGO_ADMIN_PASSWORD: ${PASAGO_ADMIN_PASSWORD:?set PASAGO_ADMIN_PASSWORD in the environment or .env}
+    volumes:
+      - pasago-data:/data             # the SQLite database (/data/pasago.sqlite): back this up
+      - ./tiles:/app/tiles:ro         # your PMTiles base map (the image only holds a fictional placeholder)
+    ports:
+      # Only on the loopback interface: a TLS reverse proxy on the VM (e.g. Caddy) publishes it.
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  pasago-data:

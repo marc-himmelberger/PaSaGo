@@ -1,0 +1,273 @@
+import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+
+/**
+ * Piece statuses with their look. Colour is never the only cue (WCAG 1.4.1): lightness differs,
+ * and so does the line style: Open thin and dark grey, Collected thick bright green with a dark
+ * outline, Controlled thick blue with a white centre line (a double line), Excluded thin dashes.
+ * Every line has an outline (casing) so it reads against the light base map (3:1 or more).
+ */
+export const STATUSES = [
+  { id: "open", label: "offen", color: "#55616c" },
+  { id: "collected", label: "gesammelt", color: "#3ccf5b" },
+  { id: "controlled", label: "kontrolliert", color: "#1f78d1" },
+  { id: "excluded", label: "ausgeschlossen", color: "#7d8791" },
+] as const;
+
+type Look = {
+  /** Width relative to the base width. */
+  k: number;
+  casing: string;
+  dash?: number[];
+  /** A white line in the middle (double line). */
+  core?: boolean;
+};
+export const LOOKS: Record<(typeof STATUSES)[number]["id"], Look> = {
+  open: { k: 0.55, casing: "#ffffff" },
+  collected: { k: 1, casing: "#0b4a20" },
+  controlled: { k: 1, casing: "#082a52", core: true },
+  excluded: { k: 0.5, casing: "#ffffff", dash: [2, 1.5] },
+};
+
+/** A line width that grows with the zoom: `k` times 3 px (zoom 12), 6 px (15), 12 px (18). */
+const widthAt = (k: number, extra = 0) =>
+  ["interpolate", ["linear"], ["zoom"], 12, 3 * k + extra, 15, 6 * k + extra, 18, 12 * k + extra] as never;
+
+let tilesUrl: Promise<string> | undefined;
+
+/**
+ * The address of the base map archive, as the server names it (`GET /api/config`): the file
+ * name is not hard-coded in the page. Asked once per page load.
+ */
+export function loadTilesUrl(): Promise<string> {
+  tilesUrl ??= fetch("/api/config")
+    .then(async (res) => {
+      const url: string | null = res.ok ? (await res.json()).tiles_url : null;
+      if (!url) throw new Error("no base map archive configured");
+      return `${location.origin}${url}`;
+    })
+    .catch((e) => {
+      tilesUrl = undefined;
+      throw e;
+    });
+  return tilesUrl;
+}
+
+/**
+ * The base map: our own PMTiles file (ADR 0004). The attribution required by
+ * the OpenStreetMap license (NFR-8) is part of the source and shown by MapLibre.
+ */
+export function baseMapStyle(tilesUrl: string): StyleSpecification {
+  return {
+    version: 8,
+    // Street names (see `streetLabelLayer`): glyphs come from our own server, never a third party (ADR 0004).
+    glyphs: `${location.origin}/fonts/{fontstack}/{range}.pbf`,
+    sources: {
+      basemap: {
+        type: "vector",
+        url: `pmtiles://${tilesUrl}`,
+        attribution:
+          '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende',
+      },
+    },
+    layers: [
+      { id: "background", type: "background", paint: { "background-color": "#f1efe9" } },
+      {
+        id: "park",
+        type: "fill",
+        source: "basemap",
+        "source-layer": "park",
+        paint: { "fill-color": "#cfe6c3" },
+      },
+      {
+        id: "roads",
+        type: "line",
+        source: "basemap",
+        "source-layer": "transportation",
+        paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 14] },
+      },
+    ],
+  };
+}
+
+/** Pieces drawn on top of the base map, one look per status (the smoke page). */
+export function pieceLayers(): LayerSpecification[] {
+  return STATUSES.map((status) => ({
+    id: `pieces-${status.id}`,
+    type: "line",
+    source: "pieces",
+    filter: ["==", ["get", "status"], status.id],
+    layout: { "line-cap": "butt" },
+    paint: {
+      "line-color": status.color,
+      "line-width": widthAt(1),
+      ...(status.id === "excluded" ? { "line-dasharray": [1, 1] } : {}),
+    },
+  })) as LayerSpecification[];
+}
+
+/** Colors of the areas of a layout, by position in the layout. */
+export const AREA_COLORS = ["#e6194b", "#3cb44b", "#4363d8", "#f58231", "#911eb4", "#008080", "#9a6324", "#800000"];
+
+export function areaColor(index: number): string {
+  return AREA_COLORS[index % AREA_COLORS.length];
+}
+
+/** Color of pieces that belong to no area. */
+export const NO_AREA_COLOR = "#7a8793";
+
+const HALVES = ["any", ["!=", ["get", "left_area_id"], null], ["!=", ["get", "right_area_id"], null]] as never;
+const NO_HALVES = ["!", HALVES] as never;
+/** A half is drawn this much thinner than a whole piece, and this far off the street line (relative to the base width). */
+const HALF_K = 0.6;
+/** The layer that receives taps. */
+export const HIT_LAYER = "pieces-hit";
+/** Width in px of the invisible layer that takes taps: 44 px or more at every zoom (22 px each side of the line, plus margin). */
+export const HIT_WIDTH_PX = 48;
+
+/**
+ * Pieces of a collection (FR-16): one look per status, with an outline. A border piece is drawn
+ * as two thinner lines, one per half, each with its own status. A transparent, wide line on top
+ * takes the taps.
+ */
+export function collectionPieceLayers(): LayerSpecification[] {
+  const casings: unknown[] = [];
+  const fills: unknown[] = [];
+  const cores: unknown[] = [];
+  const variants = [
+    { id: "whole", filter: NO_HALVES, key: "status", scale: 1, offset: undefined as number | undefined },
+    { id: "left", filter: HALVES, key: "status", scale: HALF_K, offset: -1 },
+    { id: "right", filter: HALVES, key: "status_right", scale: HALF_K, offset: 1 },
+  ];
+  for (const status of STATUSES) {
+    const look = LOOKS[status.id];
+    for (const v of variants) {
+      const filter = ["all", ["==", ["get", v.key], status.id], v.filter];
+      const dash = look.dash ? { "line-dasharray": look.dash } : {};
+      const offset =
+        v.offset === undefined
+          ? {}
+          : { "line-offset": ["interpolate", ["linear"], ["zoom"], 12, v.offset * 2.2, 15, v.offset * 3.8, 18, v.offset * 7] };
+      const k = look.k * v.scale;
+      casings.push({
+        id: `pieces-casing-${v.id}-${status.id}`,
+        type: "line",
+        source: "pieces",
+        filter,
+        layout: { "line-cap": "butt" },
+        paint: { "line-color": look.casing, "line-width": widthAt(k, 3), ...offset },
+      });
+      fills.push({
+        id: v.id === "whole" ? `pieces-${status.id}` : `pieces-${v.id}-${status.id}`,
+        type: "line",
+        source: "pieces",
+        filter,
+        layout: { "line-cap": "butt" },
+        paint: { "line-color": status.color, "line-width": widthAt(k), ...dash, ...offset },
+      });
+      if (look.core) {
+        cores.push({
+          id: `pieces-core-${v.id}-${status.id}`,
+          type: "line",
+          source: "pieces",
+          filter,
+          layout: { "line-cap": "butt" },
+          paint: { "line-color": "#ffffff", "line-width": widthAt(k * 0.3), ...offset },
+        });
+      }
+    }
+  }
+  // The streets of a multi-street selection (FR-24) not yet confirmed.
+  const selected = {
+    id: "pieces-selected",
+    type: "line",
+    source: "pieces",
+    filter: ["==", ["get", "selected"], true],
+    paint: { "line-color": "#ff9800", "line-opacity": 0.6, "line-width": widthAt(2, 4) },
+  };
+  // A wide, transparent line: the street is hit within 24 px of its line, a finger's width and more.
+  const hit = {
+    id: HIT_LAYER,
+    type: "line",
+    source: "pieces",
+    paint: { "line-color": "#000", "line-opacity": 0, "line-width": HIT_WIDTH_PX },
+  };
+  return [...casings, ...fills, ...cores, selected, hit] as LayerSpecification[];
+}
+
+/** A tap snaps to a street at most this far (screen px) from its line: half the hit width. */
+export const SNAP_PX = HIT_WIDTH_PX / 2;
+
+type Point = { x: number; y: number };
+
+/** A piece near a tap: its screen distance and the side of its line the tap was on. */
+export type NearPiece<T> = { feature: T; side: "left" | "right"; distance: number };
+
+/**
+ * The pieces within reach of a tap, nearest first, each with its distance to the tap (streets can
+ * be closer together than a finger is wide). `side` tells on which side of the line (seen in the
+ * direction of the piece) the tap was, which picks the half of a border piece. Wrong-street guard:
+ * a piece further than `maxDistance` from the tap is not within reach. Which one is meant is the
+ * domain's decision (`chooseTap`).
+ */
+export function piecesNear<T extends { geometry: { coordinates: [number, number][] } }>(
+  tap: Point,
+  candidates: T[],
+  project: (lonLat: [number, number]) => Point,
+  maxDistance = SNAP_PX,
+): NearPiece<T>[] {
+  const found: NearPiece<T>[] = [];
+  for (const feature of candidates) {
+    const line = feature.geometry.coordinates.map(project);
+    let best: NearPiece<T> | undefined;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [a, b] = [line[i], line[i + 1]];
+      const [dx, dy] = [b.x - a.x, b.y - a.y];
+      const length2 = dx * dx + dy * dy;
+      const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((tap.x - a.x) * dx + (tap.y - a.y) * dy) / length2));
+      const [px, py] = [a.x + t * dx, a.y + t * dy];
+      const distance = Math.hypot(tap.x - px, tap.y - py);
+      // Screen y points down: a positive cross product is to the right of the direction.
+      const side = dx * (tap.y - py) - dy * (tap.x - px) >= 0 ? "right" : "left";
+      if (!best || distance < best.distance) best = { feature, side, distance };
+    }
+    if (best && best.distance <= maxDistance) found.push(best);
+  }
+  return found.sort((x, y) => x.distance - y.distance);
+}
+
+/** The nearest piece within reach of a tap (the layout editor picks without asking). */
+export function nearestPiece<T extends { geometry: { coordinates: [number, number][] } }>(
+  tap: Point,
+  candidates: T[],
+  project: (lonLat: [number, number]) => Point,
+  maxDistance = SNAP_PX,
+): { feature: T; side: "left" | "right" } | undefined {
+  return piecesNear(tap, candidates, project, maxDistance)[0];
+}
+
+/** The font the street names use; its glyphs are `web/public/fonts/<name>/0-255.pbf` (Noto Sans, OFL). */
+export const LABEL_FONT = "Noto Sans Bold";
+
+/**
+ * The street names, along the lines from zoom 15 on, with a white halo so they read over the
+ * base map and the pieces. A name is drawn once per stretch (MapLibre thins repeats).
+ */
+export function streetLabelLayer(): LayerSpecification {
+  return {
+    id: "street-labels",
+    type: "symbol",
+    source: "pieces",
+    minzoom: 15,
+    filter: ["to-boolean", ["get", "street"]],
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 320,
+      "text-field": ["get", "street"],
+      "text-font": [LABEL_FONT],
+      "text-size": ["interpolate", ["linear"], ["zoom"], 15, 11, 18, 14],
+      "text-max-angle": 40,
+      "text-padding": 4,
+    },
+    paint: { "text-color": "#14202b", "text-halo-color": "#ffffff", "text-halo-width": 2 },
+  } as LayerSpecification;
+}

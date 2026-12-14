@@ -4,7 +4,7 @@
 
 PaSaGo makes paper collections (Papiersammlungen) in Swiss municipalities simpler, better coordinated and easier to oversee. All collecting teams share one map: they see which streets are done, where the other vehicles are, and which areas still need collecting or controlling. Traditional collection without the app stays part of the system.
 
-> **Status:** Early stage. The product requirements are written; there is no implementation yet.
+> **Status:** Early stage. The product requirements are written; only a browser shell with an empty map exists so far.
 
 ## Features (MVP)
 
@@ -30,11 +30,57 @@ Requires [rustup](https://rustup.rs); the pinned toolchain (`rust-toolchain.toml
 
 ```sh
 cargo test --workspace                                      # tests
-cargo run -p server                                         # server on 127.0.0.1:3000, GET /health
+PASAGO_ADMIN_PASSWORD=<secret> cargo run -p server         # server on 127.0.0.1:3000, GET /health
 cargo build -p client-wasm --target wasm32-unknown-unknown  # WASM bridge
 ```
 
-The browser UI and the end-to-end tests are not set up yet.
+The server refuses to start without `PASAGO_ADMIN_PASSWORD`, the static password of the Platform Admin (set it in your environment, never in the repository). The admin page is at `/#admin`; its API is `/api/admin/*` and needs `Authorization: Bearer <password>`. Optional: `PASAGO_DB` (SQLite file, default `pasago.sqlite`), `PASAGO_OVERPASS_URL`. See [docs/admin-access.md](docs/admin-access.md).
+
+### Web part and end-to-end tests
+
+Requires Node 24 with [Corepack](https://nodejs.org/api/corepack.html) (provides pnpm) and the `wasm-bindgen` CLI in the version pinned in `Cargo.lock`:
+
+```sh
+cargo install wasm-bindgen-cli --version 0.2.130 --locked
+corepack enable          # once; use --install-directory <dir> if /usr/bin is not writable
+pnpm install
+pnpm build:web           # builds the WASM bridge and the Svelte page (production flavour) into web/dist
+pnpm --filter web build:demo   # demo flavour with the keyboard simulator into web/dist-demo (local and tests only)
+cargo run -p server      # serves web/dist (PASAGO_WEB_DIR) on http://127.0.0.1:3000
+PASAGO_DEMO=1 PASAGO_WEB_DIR=web/dist-demo cargo run -p server --features demo   # demo mode: Musterhausen, simulator; open /#demo
+pnpm dev:web             # alternative: Vite dev server with hot reload (needs the server for /health)
+```
+
+The base map comes from our own PMTiles file; see [docs/base-map.md](docs/base-map.md).
+
+### Local demo with the real map of a municipality
+
+```sh
+scripts/demo-local.sh        # first run: downloads, prepares, then serves http://127.0.0.1:3000/#demo
+scripts/demo-local.sh up     # same, but the server keeps running in the background
+scripts/demo-local.sh stop   # stops the background server
+```
+
+Needs Docker, curl and the toolchain above. The first run downloads the Geofabrik extract of Switzerland (about 530 MB, once) and cuts the municipality (default Niederrohrdorf, `PASAGO_DEMO_MUNICIPALITY`) from it; everything lands in the git-ignored folder `local/`, so the repository stays free of real location data. Later runs reuse it. Details and the ODbL notes: [docs/base-map.md](docs/base-map.md).
+
+Collections, join links and nicknames: see [docs/collections.md](docs/collections.md).
+
+End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 4173 and need a built page:
+
+```sh
+pnpm --filter e2e exec playwright install chromium   # once
+pnpm build:web
+pnpm --filter web build:demo
+pnpm test:e2e
+```
+
+The tests never reuse a server they did not start. If another run on the same machine already holds the ports, set `PASAGO_E2E_PORT`, `PASAGO_E2E_OVERPASS_PORT` and `PASAGO_E2E_DEMO_PORT` (defaults 4173, 4174, 4175) to free ones; the run then fails loudly instead of testing against a foreign server.
+
+On Ubuntu 20.04 (e.g. WSL2) Playwright does not offer a Chromium build; prefix both Playwright commands with `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu22.04-x64`.
+
+## Deployment
+
+A multi-stage `Dockerfile` builds the production image (no demo mode, no secrets; the admin password comes from `PASAGO_ADMIN_PASSWORD` at run time). Run commands, a compose example, backup and restore of the SQLite file, and notes for a small VM in Switzerland: [docs/deployment.md](docs/deployment.md). Platform Admins also find a GPS diagnostics page at `/#admin` (after login).
 
 ## Contributing
 
