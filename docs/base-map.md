@@ -22,9 +22,29 @@ Layers (`tiles/process.lua`): `transportation` (all `highway` ways, attributes `
 
 Demo municipality: `tiles/build-demo.sh` (Docker and Python 3) converts `crates/server/tests/fixtures/musterhausen_v1.json` to a `.osm.pbf` (`tiles/fixture_to_pbf.py`, plus a fictional park) and runs Tilemaker with the same profile, producing `tiles/musterhausen.pmtiles`, which is committed. The fixture is used because the repository may only contain fictional data. Regenerate after changing the fixture or the profile.
 
+## Local demo with real data (Niederrohrdorf)
+
+`scripts/demo-local.sh` runs the demo on the real OpenStreetMap data of one municipality (default Niederrohrdorf, AG) without putting real location data into the repository (AGENTS.md): everything is downloaded on the first run into the git-ignored folder `local/` (also in `.dockerignore`) and derived there; later runs reuse it.
+
+1. Download of `https://download.geofabrik.de/europe/switzerland-latest.osm.pbf` (about 530 MB, one request, resumable, generic User-Agent, no personal data), kept as `local/osm/switzerland-latest.osm.pbf`. Delete it after the first run if disk space matters; it is only needed again to rebuild.
+2. A Debian container with `osmium-tool` (image `pasago-osmium`, built on demand): looks up the boundary relation by `name`, `boundary=administrative`, `admin_level=8` (must be unique; nothing is hard-coded), cuts the base map extract (bounding box of the boundary plus a margin of 0.02 degrees, about 2 km) and the streets (complete ways touching the boundary polygon, `highway` classes as in the Overpass query).
+3. `scripts/osm_to_overpass_json.py` writes the streets in the Overpass `out geom` JSON shape; `server import --file` (`server::import::FileSource`) imports them as street data version 1 into `local/pasago.sqlite` (docs/street-import.md).
+4. Tilemaker (Docker, `tiles/config.json`, `tiles/process.lua`, the same profile as for the fictional tiles) writes `local/tiles/<name>.pmtiles`.
+5. The demo server starts with `PASAGO_DEMO=1`, `PASAGO_DB=local/pasago.sqlite`, `PASAGO_TILES_DIR=local/tiles`, `PASAGO_DEMO_MUNICIPALITY=<name>`, the demo page `web/dist-demo` and an admin password that is generated into `local/admin-password` (never committed).
+
+With a database that has real data, `POST /api/demo/collections` makes the demo collection on that municipality (selected by `PASAGO_DEMO_MUNICIPALITY`, else the fictional Musterhausen if present, else the first municipality): four default areas (north-west, north-east, south-west, south-east) over the bounding box of the streets, and a collection point on the street nearest to the middle. The response carries `collection_point` and `simulator_start` (null for Musterhausen); `/#demo` hands the latter to the simulator as its start (`&start=lon,lat`), and the map centre is the collection point as always. `GET /api/demo/info` names the municipality for the start page. Without local data nothing changes: the in-memory Musterhausen is used.
+
+### Licence of the data (ODbL)
+
+The map data is (c) OpenStreetMap contributors and available under the Open Database Licence (ODbL 1.0, https://www.openstreetmap.org/copyright). Consequences for this project:
+
+- Attribution is shown on every map (`web/src/map.ts`, NFR-8): "© OpenStreetMap-Mitwirkende" linking to the copyright page.
+- The derived databases (the cut extracts, the streets JSON, the SQLite street data, the PMTiles) are derivative databases under ODbL. They stay in `local/` and are not committed; if one is ever published or distributed, it must be offered under ODbL with the attribution, and a PaSaGo production database built from OSM streets must keep the attribution and the share-alike condition in mind (a produced work such as a rendered map or a printed layout only needs the attribution).
+- Geofabrik provides the extract; download it once and reuse it, do not poll it. The repository itself holds no OSM data except the fictional fixtures.
+
 ## Demo data
 
-The `demo` cargo feature of the server (not part of production builds, FR-43) adds `server::demo::seed`; with `PASAGO_DEMO=1` the server starts on an in-memory database with Musterhausen and made-up statuses. The e2e tests run a second server like this (port 4175, serving the demo flavour of the page `web/dist-demo`, see `e2e/playwright.config.ts`) for the map tests; the admin tests use their own server without demo data.
+The `demo` cargo feature of the server (not part of production builds, FR-43) adds `server::demo::seed`; with `PASAGO_DEMO=1` the server starts on an in-memory database with Musterhausen and made-up statuses (with `PASAGO_DB` it uses that file instead, and seeds Musterhausen only if the file has no municipality; see the local demo above). The e2e tests run a second server like this (port 4175, serving the demo flavour of the page `web/dist-demo`, see `e2e/playwright.config.ts`) for the map tests; the admin tests use their own server without demo data.
 
 ## Pre-loading (FR-37)
 

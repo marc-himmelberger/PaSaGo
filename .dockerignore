@@ -12,3 +12,4 @@ e2e/playwright-report
 *.sqlite
 *.db
 .env
+local

@@ -53,6 +53,16 @@ pnpm dev:web             # alternative: Vite dev server with hot reload (needs t
 
 The base map comes from our own PMTiles file; see [docs/base-map.md](docs/base-map.md).
 
+### Local demo with the real map of a municipality
+
+```sh
+scripts/demo-local.sh        # first run: downloads, prepares, then serves http://127.0.0.1:3000/#demo
+scripts/demo-local.sh up     # same, but the server keeps running in the background
+scripts/demo-local.sh stop   # stops the background server
+```
+
+Needs Docker, curl and the toolchain above. The first run downloads the Geofabrik extract of Switzerland (about 530 MB, once) and cuts the municipality (default Niederrohrdorf, `PASAGO_DEMO_MUNICIPALITY`) from it; everything lands in the git-ignored folder `local/`, so the repository stays free of real location data. Later runs reuse it. Details and the ODbL notes: [docs/base-map.md](docs/base-map.md).
+
 Collections, join links and nicknames: see [docs/collections.md](docs/collections.md).
 
 End-to-end tests (Playwright, in `e2e/`) start the server themselves on port 4173 and need a built page:
