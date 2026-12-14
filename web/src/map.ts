@@ -1,12 +1,36 @@
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 
-/** Piece statuses with their look. German labels as in the glossary. */
+/**
+ * Piece statuses with their look. Colour is never the only cue (WCAG 1.4.1): lightness differs,
+ * and so does the line style: Open thin and dark grey, Collected thick bright green with a dark
+ * outline, Controlled thick blue with a white centre line (a double line), Excluded thin dashes.
+ * Every line has an outline (casing) so it reads against the light base map (3:1 or more).
+ */
 export const STATUSES = [
-  { id: "open", label: "offen", color: "#7a8793" },
-  { id: "collected", label: "gesammelt", color: "#2e9e4f" },
-  { id: "controlled", label: "kontrolliert", color: "#1b5fd1" },
-  { id: "excluded", label: "ausgeschlossen", color: "#d1521b" },
+  { id: "open", label: "offen", color: "#55616c" },
+  { id: "collected", label: "gesammelt", color: "#3ccf5b" },
+  { id: "controlled", label: "kontrolliert", color: "#1f78d1" },
+  { id: "excluded", label: "ausgeschlossen", color: "#7d8791" },
 ] as const;
+
+type Look = {
+  /** Width relative to the base width. */
+  k: number;
+  casing: string;
+  dash?: number[];
+  /** A white line in the middle (double line). */
+  core?: boolean;
+};
+export const LOOKS: Record<(typeof STATUSES)[number]["id"], Look> = {
+  open: { k: 0.55, casing: "#ffffff" },
+  collected: { k: 1, casing: "#0b4a20" },
+  controlled: { k: 1, casing: "#082a52", core: true },
+  excluded: { k: 0.5, casing: "#ffffff", dash: [2, 1.5] },
+};
+
+/** A line width that grows with the zoom: `k` times 3 px (zoom 12), 6 px (15), 12 px (18). */
+const widthAt = (k: number, extra = 0) =>
+  ["interpolate", ["linear"], ["zoom"], 12, 3 * k + extra, 15, 6 * k + extra, 18, 12 * k + extra] as never;
 
 let tilesUrl: Promise<string> | undefined;
 
@@ -63,9 +87,8 @@ export function baseMapStyle(tilesUrl: string): StyleSpecification {
   };
 }
 
-/** Pieces drawn on top of the base map, one look per status: color, and dashes for Excluded. */
+/** Pieces drawn on top of the base map, one look per status (the smoke page). */
 export function pieceLayers(): LayerSpecification[] {
-  const width: [string, ...unknown[]] = ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 8];
   return STATUSES.map((status) => ({
     id: `pieces-${status.id}`,
     type: "line",
@@ -74,7 +97,7 @@ export function pieceLayers(): LayerSpecification[] {
     layout: { "line-cap": "butt" },
     paint: {
       "line-color": status.color,
-      "line-width": width as never,
+      "line-width": widthAt(1),
       ...(status.id === "excluded" ? { "line-dasharray": [1, 1] } : {}),
     },
   })) as LayerSpecification[];
@@ -92,63 +115,81 @@ export const NO_AREA_COLOR = "#7a8793";
 
 const HALVES = ["any", ["!=", ["get", "left_area_id"], null], ["!=", ["get", "right_area_id"], null]] as never;
 const NO_HALVES = ["!", HALVES] as never;
-/** Offset (px) of the two halves of a border piece from the street line. */
-const HALF_OFFSET = 4;
+/** A half is drawn this much thinner than a whole piece, and this far off the street line (relative to the base width). */
+const HALF_K = 0.6;
 /** The layer that receives taps. */
 export const HIT_LAYER = "pieces-hit";
+/** Width in px of the invisible layer that takes taps: 44 px or more at every zoom (22 px each side of the line, plus margin). */
+export const HIT_WIDTH_PX = 48;
 
 /**
- * Pieces of a collection (FR-16): one look per status. A border piece is drawn as two
- * lines, one per half, each with its own status. Invisible wide lines on top take the taps.
+ * Pieces of a collection (FR-16): one look per status, with an outline. A border piece is drawn
+ * as two thinner lines, one per half, each with its own status. A transparent, wide line on top
+ * takes the taps.
  */
 export function collectionPieceLayers(): LayerSpecification[] {
-  const width = ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 8] as never;
-  const halfWidth = ["interpolate", ["linear"], ["zoom"], 12, 1.5, 18, 5] as never;
-  const layers: unknown[] = [];
+  const casings: unknown[] = [];
+  const fills: unknown[] = [];
+  const cores: unknown[] = [];
+  const variants = [
+    { id: "whole", filter: NO_HALVES, key: "status", scale: 1, offset: undefined as number | undefined },
+    { id: "left", filter: HALVES, key: "status", scale: HALF_K, offset: -1 },
+    { id: "right", filter: HALVES, key: "status_right", scale: HALF_K, offset: 1 },
+  ];
   for (const status of STATUSES) {
-    const dash = status.id === "excluded" ? { "line-dasharray": [1, 1] } : {};
-    layers.push({
-      id: `pieces-${status.id}`,
-      type: "line",
-      source: "pieces",
-      filter: ["all", ["==", ["get", "status"], status.id], NO_HALVES],
-      layout: { "line-cap": "butt" },
-      paint: { "line-color": status.color, "line-width": width, ...dash },
-    });
-    for (const [side, key, offset] of [
-      ["left", "status", -HALF_OFFSET],
-      ["right", "status_right", HALF_OFFSET],
-    ] as const) {
-      layers.push({
-        id: `pieces-${side}-${status.id}`,
+    const look = LOOKS[status.id];
+    for (const v of variants) {
+      const filter = ["all", ["==", ["get", v.key], status.id], v.filter];
+      const dash = look.dash ? { "line-dasharray": look.dash } : {};
+      const offset =
+        v.offset === undefined
+          ? {}
+          : { "line-offset": ["interpolate", ["linear"], ["zoom"], 12, v.offset * 2.2, 15, v.offset * 3.8, 18, v.offset * 7] };
+      const k = look.k * v.scale;
+      casings.push({
+        id: `pieces-casing-${v.id}-${status.id}`,
         type: "line",
         source: "pieces",
-        filter: ["all", ["==", ["get", key], status.id], HALVES],
+        filter,
         layout: { "line-cap": "butt" },
-        paint: { "line-color": status.color, "line-width": halfWidth, "line-offset": offset, ...dash },
+        paint: { "line-color": look.casing, "line-width": widthAt(k, 3), ...offset },
       });
+      fills.push({
+        id: v.id === "whole" ? `pieces-${status.id}` : `pieces-${v.id}-${status.id}`,
+        type: "line",
+        source: "pieces",
+        filter,
+        layout: { "line-cap": "butt" },
+        paint: { "line-color": status.color, "line-width": widthAt(k), ...dash, ...offset },
+      });
+      if (look.core) {
+        cores.push({
+          id: `pieces-core-${v.id}-${status.id}`,
+          type: "line",
+          source: "pieces",
+          filter,
+          layout: { "line-cap": "butt" },
+          paint: { "line-color": "#ffffff", "line-width": widthAt(k * 0.3), ...offset },
+        });
+      }
     }
   }
   // The streets of a multi-street selection (FR-24) not yet confirmed.
-  layers.push({
+  const selected = {
     id: "pieces-selected",
     type: "line",
     source: "pieces",
     filter: ["==", ["get", "selected"], true],
-    paint: { "line-color": "#ff9800", "line-opacity": 0.55, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 8, 18, 16] },
-  });
-  // Wide, almost invisible lines: large touch targets (at least 22 px wide).
-  layers.push({
+    paint: { "line-color": "#ff9800", "line-opacity": 0.6, "line-width": widthAt(2, 4) },
+  };
+  // A wide, transparent line: the street is hit within 24 px of its line, a finger's width and more.
+  const hit = {
     id: HIT_LAYER,
     type: "line",
     source: "pieces",
-    paint: {
-      "line-color": "#000",
-      "line-opacity": 0.01,
-      "line-width": ["interpolate", ["linear"], ["zoom"], 12, 22, 18, 36],
-    },
-  });
-  return layers as LayerSpecification[];
+    paint: { "line-color": "#000", "line-opacity": 0.01, "line-width": HIT_WIDTH_PX },
+  };
+  return [...casings, ...fills, ...cores, selected, hit] as LayerSpecification[];
 }
 
 type Point = { x: number; y: number };

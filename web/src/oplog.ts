@@ -6,16 +6,16 @@ import { getSync, type QueuedSendResult, type SyncCenter } from "./sync";
 
 export type VehicleIconId = "duck" | "hedgehog" | "snail" | "frog" | "penguin" | "owl" | "octopus" | "pig";
 
-/** The 8 icons in display order, with a picture and the German name. */
-export const VEHICLE_ICONS: { id: VehicleIconId; emoji: string; label: string }[] = [
-  { id: "duck", emoji: "🦆", label: "Ente" },
-  { id: "hedgehog", emoji: "🦔", label: "Igel" },
-  { id: "snail", emoji: "🐌", label: "Schnecke" },
-  { id: "frog", emoji: "🐸", label: "Frosch" },
-  { id: "penguin", emoji: "🐧", label: "Pinguin" },
-  { id: "owl", emoji: "🦉", label: "Eule" },
-  { id: "octopus", emoji: "🐙", label: "Oktopus" },
-  { id: "pig", emoji: "🐷", label: "Schwein" },
+/** The 8 icons in display order, with the German name (the picture is in vehicleIcons.ts). */
+export const VEHICLE_ICONS: { id: VehicleIconId; label: string }[] = [
+  { id: "duck", label: "Ente" },
+  { id: "hedgehog", label: "Igel" },
+  { id: "snail", label: "Schnecke" },
+  { id: "frog", label: "Frosch" },
+  { id: "penguin", label: "Pinguin" },
+  { id: "owl", label: "Eule" },
+  { id: "octopus", label: "Oktopus" },
+  { id: "pig", label: "Schwein" },
 ];
 
 export type Vehicle = { id: string; team_name: string; icon: VehicleIconId; members: number[] };

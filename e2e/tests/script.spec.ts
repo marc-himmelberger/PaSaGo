@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { sharePosition } from "../helpers";
 
 // PRD FR-42: a script plays through a collection with the simulator, without manual input.
 // Demo flavour of the page and demo server (see playwright.config.ts).
@@ -46,7 +47,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
     await page.getByTestId("team-name").fill(team);
     await page.getByTestId("icon-owl").click();
     await page.getByRole("button", { name: "Anlegen" }).click();
-    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toBeVisible();
+    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
     await page.getByTestId("claim-area").filter({ hasText: "Mitte" }).getByTestId("claim-button").click();
     await expect(page.getByTestId("claim-area").filter({ hasText: "Mitte" }).getByTestId("claimants")).toContainText(team);
   }
@@ -55,7 +56,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
 
 async function positionsSeenBy(page: Page, token: string) {
   return page.evaluate(async (t) => {
-    const session = sessionStorage.getItem(`pasago-session-${t}`) ?? "";
+    const session = localStorage.getItem(`pasago-session-${t}`) ?? "";
     const res = await fetch(`/api/collections/${t}/positions`, { headers: { "X-Session": session } });
     return (await res.json()).vehicles as Vehicle[];
   }, token);
@@ -68,7 +69,7 @@ test("a script joins, creates a vehicle, claims an area and drives; a second win
   const anna = await joined(browser, c.join_path, "Anna", "?simulator=7&noise=0&manual=1", "Skript-Raben");
   const ben = await joined(browser, c.join_path, "Ben", "");
 
-  await anna.getByTestId("share-position").click();
+  await sharePosition(anna);
   // 60 ticks of 0.5 s north at 10 m/s: 300 m, no waiting for the clock.
   await anna.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 60 }]));
   await expect
@@ -82,7 +83,7 @@ test("the same inputs give the same fixes by keyboard and by script", async ({ r
   async function run(day: string, viaKeyboard: boolean) {
     const c = await collection(request, day);
     const page = await joined(browser, c.join_path, "Anna", "?simulator=3&noise=5&manual=1", "Vergleich");
-    await page.getByTestId("share-position").click();
+    await sharePosition(page);
     await page.evaluate(() => window.pasagoScript.tick(0)); // waits until the simulator runs
     if (viaKeyboard) {
       await page.keyboard.down("w");
@@ -110,7 +111,7 @@ test("a single injected jump reaches the server and is not lost to the send thro
   const token = c.join_path.split("#join/")[1];
   const anna = await joined(browser, c.join_path, "Anna", "?simulator=5&noise=0&manual=1", "Springer");
   const ben = await joined(browser, c.join_path, "Ben", "");
-  await anna.getByTestId("share-position").click();
+  await sharePosition(anna);
   await anna.evaluate(() => window.pasagoScript.drive([{ ticks: 1 }]));
   await expect.poll(async () => (await positionsSeenBy(ben, token))[0]?.position?.lon).toBeCloseTo(LON, 5);
 

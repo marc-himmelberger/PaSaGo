@@ -16,6 +16,7 @@ import init, {
   both_halves,
   merge_targets,
   area_mark_plan,
+  done_percent,
 } from "./wasm/client_wasm.js";
 
 /** One run between Start and Stop (see `domain::run`). */
@@ -45,6 +46,8 @@ export async function loadDomain(): Promise<{
   areaMarkPlan: (piecesJson: string, knownJson: string, areaId: number) => string;
   /** The area ranking (see `domain::ranking`): areas' progress as JSON list, the state's `claims` as JSON. */
   rankAreas: (areasJson: string, claimsJson: string) => string;
+  /** The Collected plus Controlled share of the relevant length in whole percent (see `domain::Progress::done_percent`). */
+  donePercent: (controlledM: number, collectedM: number, openM: number) => number;
   /** Offline queue operations (see `domain::queue`): each takes the stored queue and returns the new one. */
   queue: {
     pushOperation: (queueJson: string, operationJson: string) => string;
@@ -67,6 +70,7 @@ export async function loadDomain(): Promise<{
     mergeTargets: merge_targets,
     areaMarkPlan: area_mark_plan,
     rankAreas: rank_areas,
+    donePercent: done_percent,
     startRun: (mode, json) => new GpsRun(mode, json),
     queue: {
       pushOperation: queue_push_operation,

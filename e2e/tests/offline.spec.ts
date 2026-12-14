@@ -1,28 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { readPad, screenOf, sharePosition } from "../helpers";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
 test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
-const ZOOM = 15; // the zoom the collection map opens with
 // No real GPS: the browser's real Geolocation API answers with a fictional position set by Playwright.
 const FICTIONAL_POSITION = { latitude: 47.0, longitude: 8.0, accuracy: 10 };
-
-/** Screen position (Web Mercator, 512 px tiles) of a point, relative to the map center. */
-function screenOf(page: Page, center: { lon: number; lat: number }, lon: number, lat: number) {
-  const size = 512 * 2 ** ZOOM;
-  const x = (l: number) => ((l + 180) / 360) * size;
-  const y = (b: number) => {
-    const s = Math.sin((b * Math.PI) / 180);
-    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
-  };
-  const viewport = page.viewportSize()!;
-  return {
-    x: viewport.width / 2 + x(lon) - x(center.lon),
-    y: viewport.height / 2 + y(lat) - y(center.lat),
-  };
-}
 
 test("changes and positions made offline are stored, shown as sync status without a count, and sent on reconnection; Collected wins (FR-38, FR-39)", async ({
   request,
@@ -51,6 +36,7 @@ test("changes and positions made offline are stored, shown as sync status withou
     await page.getByTestId("nickname").fill(nickname);
     await page.getByRole("button", { name: "Beitreten" }).click();
     await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+    await readPad(page);
     await expect(page.getByTestId("overall-progress")).toBeVisible();
     return { context, page };
   }
@@ -62,12 +48,12 @@ test("changes and positions made offline are stored, shown as sync status withou
   await anna.page.getByTestId("team-name").fill("Rote Raben");
   await anna.page.getByTestId("icon-owl").click();
   await anna.page.getByRole("button", { name: "Anlegen" }).click();
-  await expect(anna.page.getByTestId("vehicle").filter({ hasText: "Rote Raben" })).toBeVisible();
-  await anna.page.getByTestId("share-position").click();
+  await expect(anna.page.getByTestId("vehicle").filter({ hasText: "Rote Raben" })).toHaveCount(1);
+  await sharePosition(anna.page);
   const raben = ben.page.getByTestId("position-entry").filter({ hasText: "Rote Raben" });
   await expect(raben).toContainText("live");
 
-  const session = await anna.page.evaluate((key) => sessionStorage.getItem(key), `pasago-session-${collection.token}`);
+  const session = await anna.page.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
   const view = await (
     await request.get(`/api/collections/${collection.token}`, { headers: { "X-Session": session! } })
   ).json();

@@ -11,7 +11,11 @@ import type { OperationKind, SendResult } from "./oplog";
 export type SyncStatus = "online" | "offline" | "syncing";
 export type PositionRefusal = "no_vehicle" | "closed";
 /** Operations answer at once when online; `queued` means stored for later sending. */
-export type QueuedSendResult = SendResult & { queued?: boolean };
+export type QueuedSendResult = SendResult & {
+  queued?: boolean;
+  /** The id of the operation (an undo takes it as its target). */
+  id?: string;
+};
 export type Fix = { lon: number; lat: number; accuracy_m?: number | null };
 
 type Pending =
@@ -127,9 +131,9 @@ export class SyncCenter {
     const outcome = this.outcomes.get(id);
     if (outcome) {
       this.outcomes.delete(id);
-      return outcome;
+      return { ...outcome, id };
     }
-    return { ok: true, queued: true };
+    return { ok: true, queued: true, id };
   }
 
   /** Sends a position of this device's vehicle; stored with its time when that is not possible. */

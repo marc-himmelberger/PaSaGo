@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { DEMO_URL } from "../test-env";
+import { sharePosition } from "../helpers";
 
 // The server in demo mode with the demo flavour of the page (see playwright.config.ts).
 test.use({ baseURL: DEMO_URL });
@@ -30,12 +31,12 @@ test("a simulated vehicle is steered with the keyboard and appears live for othe
   await expect(ben.getByTestId("positions")).toBeVisible();
   const positions = () =>
     ben.evaluate(async (t) => {
-      const session = sessionStorage.getItem(`pasago-session-${t}`) ?? "";
+      const session = localStorage.getItem(`pasago-session-${t}`) ?? "";
       const res = await fetch(`/api/collections/${t}/positions`, { headers: { "X-Session": session } });
       return (await res.json()).vehicles as Vehicle[];
     }, token);
 
-  await page.getByTestId("share-position").click();
+  await sharePosition(page);
   await expect(page.getByTestId("simulator-hud")).toBeVisible();
   const marker = ben.locator(".vehicle-marker");
   await expect(marker).toHaveCount(1);

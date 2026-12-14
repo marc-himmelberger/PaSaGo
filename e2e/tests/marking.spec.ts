@@ -1,25 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { readPad, screenOf } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
-const ZOOM = 15; // the zoom the collection map opens with
-
-/** Screen position (Web Mercator, 512 px tiles) of a point, relative to the map center. */
-function screenOf(page: Page, center: { lon: number; lat: number }, lon: number, lat: number) {
-  const size = 512 * 2 ** ZOOM;
-  const x = (l: number) => ((l + 180) / 360) * size;
-  const y = (b: number) => {
-    const s = Math.sin((b * Math.PI) / 180);
-    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
-  };
-  const viewport = page.viewportSize()!;
-  return {
-    x: viewport.width / 2 + x(lon) - x(center.lon),
-    y: viewport.height / 2 + y(lat) - y(center.lat),
-  };
-}
 
 test("tapping a street marks it for everyone and the progress bars follow (FR-16 to FR-18, FR-24)", async ({
   request,
@@ -59,13 +44,14 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
     await page.getByTestId("nickname").fill(nickname);
     await page.getByRole("button", { name: "Beitreten" }).click();
     await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+    await readPad(page);
     await expect(page.getByTestId("overall-progress")).toBeVisible();
     return page;
   }
   const anna = await window("Anna");
   const ben = await window("Ben");
 
-  const session = await anna.evaluate((key) => sessionStorage.getItem(key), `pasago-session-${collection.token}`);
+  const session = await anna.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
   const view = await (
     await request.get(`/api/collections/${collection.token}`, { headers: { "X-Session": session! } })
   ).json();

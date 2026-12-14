@@ -191,6 +191,19 @@ pub fn rank_areas(areas_json: &str, claims_json: &str) -> Result<String, JsError
         .map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The share of the relevant length that is Collected or Controlled, in whole percent
+/// (see `domain::Progress::done_percent`).
+#[wasm_bindgen]
+#[must_use]
+pub fn done_percent(controlled_m: f64, collected_m: f64, open_m: f64) -> u32 {
+    domain::Progress {
+        controlled_m,
+        collected_m,
+        open_m,
+    }
+    .done_percent()
+}
+
 /// The History of one participant (see `domain::history`): `log_json` is `[LogEntry]`; returns
 /// the entries as JSON, newest first.
 ///

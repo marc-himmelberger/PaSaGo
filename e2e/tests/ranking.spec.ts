@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { openMenu } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -30,7 +31,7 @@ test("the overflow menu ranks all areas by progress with their claiming vehicles
   await page.goto(collection.join_path);
   await page.getByTestId("nickname").fill("Anna");
   await page.getByRole("button", { name: "Beitreten" }).click();
-  await expect(page.getByTestId("claims")).toBeVisible();
+  await expect(page.getByTestId("vehicles")).toBeVisible();
 
   // The main screen has no ranking; it is only behind the menu.
   await expect(page.getByTestId("ranking")).toHaveCount(0);
@@ -41,11 +42,11 @@ test("the overflow menu ranks all areas by progress with their claiming vehicles
   await page.getByTestId("team-name").fill("Rote Raben");
   await page.getByTestId("icon-owl").click();
   await page.getByRole("button", { name: "Anlegen" }).click();
-  await expect(page.getByTestId("vehicle").filter({ hasText: "Rote Raben" })).toBeVisible();
+  await expect(page.getByTestId("vehicle").filter({ hasText: "Rote Raben" })).toHaveCount(1);
   await page.getByTestId("claim-area").filter({ hasText: "Nord" }).getByTestId("claim-button").click();
 
   // Collect every piece of Süd through the operation log, as a tap would.
-  const session = await page.evaluate((key) => sessionStorage.getItem(key), `pasago-session-${collection.token}`);
+  const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
   const headers = { "X-Session": session! };
   const view = await (await request.get(`/api/collections/${collection.token}`, { headers })).json();
   const sued = view.areas.find((a: { name: string }) => a.name === "Süd").id;
@@ -60,8 +61,7 @@ test("the overflow menu ranks all areas by progress with their claiming vehicles
   });
   expect(marked.ok()).toBeTruthy();
 
-  await page.getByTestId("overflow-menu-button").click();
-  await page.getByTestId("menu-ranking").click();
+  await openMenu(page, "ranking");
   const rows = page.getByTestId("ranking-row");
   await expect(rows).toHaveCount(2);
   // The completed area comes first, without a vehicle; the claimed, unfinished one second.
@@ -70,7 +70,7 @@ test("the overflow menu ranks all areas by progress with their claiming vehicles
   await expect(rows.nth(0).getByTestId("ranking-vehicles")).toHaveText("");
   await expect(rows.nth(1)).toHaveAttribute("data-area", "Nord");
   await expect(rows.nth(1).getByTestId("ranking-vehicles")).toContainText("Rote Raben");
-  await expect(rows.nth(1).getByTestId("ranking-vehicles")).toContainText("🦉");
+  await expect(rows.nth(1).locator("[data-icon=owl]")).toHaveCount(1);
 
   // Closing the sheet leaves the main screen without a ranking.
   await page.getByTestId("sheet-close").click();

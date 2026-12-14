@@ -5,7 +5,8 @@
   import { onMount } from "svelte";
   import { loadDomain } from "./domain";
   import type { Area } from "./types";
-  import { getLog, VEHICLE_ICONS, type CollectionState } from "./oplog";
+  import { getLog, type CollectionState } from "./oplog";
+  import VehicleIcon from "./VehicleIcon.svelte";
 
   let {
     token,
@@ -21,7 +22,6 @@
   let progress = $state<ProgressArea[]>([]);
   let rows = $state<Row[]>([]);
 
-  const emoji = (icon: string) => VEHICLE_ICONS.find((i) => i.id === icon)?.emoji ?? "";
   const nameOf = (id: number) => areas.find((a) => a.id === id)?.name ?? "";
   const vehicle = (id: string) => current.vehicles.find((v) => v.id === id);
 
@@ -53,12 +53,12 @@
   <ol>
     {#each rows as row (row.area_id)}
       <li data-testid="ranking-row" data-area={nameOf(row.area_id)}>
-        <span class="rank">{row.rank}.</span>
+        <span class="rank">{row.completion > 0 ? `${row.rank}.` : "–"}</span>
         <span class="name">{nameOf(row.area_id)}</span>
         <span class="percent" data-testid="ranking-percent">{Math.floor(row.completion * 100)} %</span>
         <span class="vehicles" data-testid="ranking-vehicles">
           {#each row.vehicle_ids as id (id)}
-            {#if vehicle(id)}<span>{emoji(vehicle(id)!.icon)} {vehicle(id)!.team_name} </span>{/if}
+            {#if vehicle(id)}<span class="chip"><VehicleIcon id={vehicle(id)!.icon} size={22} />{vehicle(id)!.team_name}</span>{/if}
           {/each}
         </span>
       </li>
@@ -67,11 +67,53 @@
 </section>
 
 <style>
-  h2 { font-size: 1rem; margin: 0 1.5rem 0.4rem 0; }
-  ol { list-style: none; margin: 0; padding: 0; }
-  li { margin-bottom: 0.4rem; }
-  .rank { display: inline-block; width: 1.6rem; }
-  .name { font-weight: bold; }
-  .percent { margin-left: 0.4rem; }
-  .vehicles { display: block; margin-left: 1.6rem; font-size: 0.9rem; }
+  h2 {
+    font-size: 1.25rem;
+    margin-bottom: 8px;
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  li {
+    display: grid;
+    grid-template-columns: 2.2rem 1fr auto;
+    gap: 2px 8px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 2px solid #c8d1d9;
+    border-radius: 14px;
+    min-height: 48px;
+  }
+  .rank {
+    font-size: 1.125rem;
+    font-weight: 700;
+  }
+  .name {
+    font-weight: 700;
+    font-size: 1.125rem;
+  }
+  .percent {
+    font-weight: 700;
+  }
+  .vehicles {
+    grid-column: 2 / 4;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .vehicles:empty {
+    display: none;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
 </style>

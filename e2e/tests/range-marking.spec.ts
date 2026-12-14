@@ -1,25 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { closeMenu, openMenu, openTab, readPad, screenOf } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
-const ZOOM = 15; // the zoom the collection map opens with
-
-/** Screen position (Web Mercator, 512 px tiles) of a point, relative to the map center. */
-function screenOf(page: Page, center: { lon: number; lat: number }, lon: number, lat: number) {
-  const size = 512 * 2 ** ZOOM;
-  const x = (l: number) => ((l + 180) / 360) * size;
-  const y = (b: number) => {
-    const s = Math.sin((b * Math.PI) / 180);
-    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
-  };
-  const viewport = page.viewportSize()!;
-  return {
-    x: viewport.width / 2 + x(lon) - x(center.lon),
-    y: viewport.height / 2 + y(lat) - y(center.lat),
-  };
-}
 
 test("range drag, multi-street selection and border halves (FR-23, FR-24)", async ({ request, browser }) => {
   test.setTimeout(120_000);
@@ -55,13 +40,14 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
     await page.getByTestId("nickname").fill(nickname);
     await page.getByRole("button", { name: "Beitreten" }).click();
     await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+    await readPad(page);
     await expect(page.getByTestId("overall-progress")).toBeVisible();
     return page;
   }
   const anna = await window("Anna");
   const ben = await window("Ben");
 
-  const session = await anna.evaluate((key) => sessionStorage.getItem(key), `pasago-session-${collection.token}`);
+  const session = await anna.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
   const headers = { "X-Session": session! };
   const view = await (await request.get(`/api/collections/${collection.token}`, { headers })).json();
   const center = view.collection_point as { lon: number; lat: number };
@@ -74,6 +60,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   };
 
   // 1. Range: dragging from piece 2 to piece 6 of Hauptstrasse marks only those five pieces (50 m).
+  await openTab(anna, "tools");
   await anna.getByTestId("tool-drag").check();
   const from = screenOf(anna, center, 8.0, 47.00025);
   const to = screenOf(anna, center, 8.0, 47.0006);
@@ -85,7 +72,9 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await expect(anna.getByTestId("mark-feedback")).toContainText("Hauptstrasse (Bereich) markiert");
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(49);
   expect(await collected(ben)).toBeLessThan(51);
+  await openMenu(anna, "history");
   await expect(anna.getByTestId("history-entry")).toHaveCount(1);
+  await closeMenu(anna);
 
   // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
   // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
@@ -103,12 +92,14 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await anna.getByTestId("selection-confirm").click();
   await expect(anna.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(before + 50);
+  await openMenu(anna, "history");
   await expect(anna.getByTestId("history-entry")).toHaveCount(2); // one entry for the whole selection
 
   // Undoing the selection reverts both streets at once.
   const marked = await collected(anna);
   await anna.getByTestId("history-open").first().click();
-  await anna.getByTestId("undo").click();
+  await anna.getByTestId("undo").first().click();
+  await closeMenu(anna);
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeCloseTo(before, 0);
   expect(marked).toBeGreaterThan(before);
   await anna.getByTestId("multi-toggle").uncheck();

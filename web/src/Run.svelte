@@ -1,14 +1,17 @@
 <script lang="ts">
-  // Start and Stop of a run (PRD FR-21): between them the positions of this device are
-  // interpreted as a drive along the streets (domain::run, WASM) and the driven pieces are
-  // marked through the operation log, so everyone sees them live. Without Start nothing is
-  // marked; Start and Stop do not change whether the position is shared (Positions.svelte).
-  // The marking is ordinary mark_collected operations with their own ids, so the offline
-  // queue (#23) can resend them safely; the interpretation state exists on this device only.
+  // Start and Stop of a run (PRD FR-21), docked at the bottom of the screen in the thumb zone:
+  // between them the positions of this device are interpreted as a drive along the streets
+  // (domain::run, WASM) and the driven pieces are marked through the operation log, so everyone
+  // sees them live. Without Start nothing is marked. Start waits for the first position (or the
+  // refusal): with the position blocked it says so and does not start, so the page never pretends
+  // to record. The marking is ordinary mark_collected operations with their own ids, so the
+  // offline queue (#23) can resend them safely; the interpretation state exists on this device only.
   import { onMount } from "svelte";
   import { loadDomain, type GpsRun } from "./domain";
   import { getLog, type CollectionState, type PieceTarget } from "./oplog";
   import type { Fix } from "./positionSource";
+  import { SHARE_ERRORS, type ShareResult } from "./shareErrors";
+  import { showToast } from "./toast.svelte";
   import type { Area } from "./types";
 
   /** What a run does (FR-22): collecting turns Open pieces into Collected, controlling Collected into Controlled. */
@@ -23,6 +26,8 @@
     sharing,
     share,
     areas = [],
+    ownAreaNotice = $bindable(undefined),
+    onNeedVehicle,
   }: {
     token: string;
     session: () => string;
@@ -31,9 +36,13 @@
     closed: boolean;
     /** Whether the position is shared; Start asks for sharing when it is not. */
     sharing: boolean;
-    share: () => void;
+    share: () => Promise<ShareResult> | undefined;
     /** The areas of the collection, for the notice about the own area. */
     areas?: Area[];
+    /** The name of the own area when the next run controls it (FR-28), or undefined. */
+    ownAreaNotice?: string | undefined;
+    /** Asks the page to show the vehicle step. */
+    onNeedVehicle?: () => void;
   } = $props();
 
   type PieceFeature = { properties: Record<string, unknown>; geometry: { coordinates: [number, number][] } };
@@ -47,14 +56,15 @@
    */
   let ownAreas = $state<number[]>([]);
   let claimed = $state<number | undefined>(undefined);
-  const notice = $derived(
-    selectedMode === "control" && claimed !== undefined && ownAreas.includes(claimed)
-      ? (areas.find((a) => a.id === claimed)?.name ?? "")
-      : undefined,
-  );
+  $effect(() => {
+    ownAreaNotice =
+      selectedMode === "control" && claimed !== undefined && ownAreas.includes(claimed)
+        ? (areas.find((a) => a.id === claimed)?.name ?? "")
+        : undefined;
+  });
   let running = $state(false);
+  let waiting = $state(false);
   let marked = $state(0);
-  let message = $state("");
   let logState: CollectionState | undefined;
   const log = $derived(getLog(token, session, me));
   let run: GpsRun | undefined;
@@ -101,19 +111,26 @@
     ownAreas = byVehicle[vehicle.id] ?? [];
   }
 
+  function fail(text: string, action?: { label: string; run: () => void }) {
+    showToast({ text, error: true, testid: "run-message", ...(action ? { action } : {}) });
+  }
+
   async function start() {
-    if (running || closed) return;
-    message = "";
-    const pieces = await loadPieces();
-    if (!pieces) {
-      message = "Die Strassen konnten nicht geladen werden. Bitte nochmals versuchen.";
-      return;
+    if (running || waiting || closed) return;
+    if (!myVehicle()) {
+      return fail(SHARE_ERRORS.no_vehicle, onNeedVehicle ? { label: "Fahrzeug", run: onNeedVehicle } : undefined);
     }
+    const pieces = await loadPieces();
+    if (!pieces) return fail("Die Strassen konnten nicht geladen werden. Versuche es nochmals.");
+    // The first position (or the refusal) decides: no run without positions.
+    waiting = true;
+    const result = (await share()) ?? "unavailable";
+    waiting = false;
+    if (result !== "ok") return fail(SHARE_ERRORS[result]);
     run = (await loadDomain()).startRun(selectedMode, pieces);
     runMode = selectedMode;
     marked = 0;
     running = true;
-    if (!sharing) share();
   }
 
   function stop() {
@@ -135,12 +152,20 @@
         type: runMode === "control" ? "mark_controlled" : "mark_collected",
         pieces: targets,
       });
-      if (!result?.ok) message = "Markieren hat nicht geklappt. Die Fahrt läuft weiter.";
+      if (!result?.ok) fail("Markieren hat nicht geklappt. Die Fahrt läuft weiter.");
     });
   }
 
   $effect(() => {
     if (closed && running) stop();
+  });
+
+  // Without a position the run records nothing: end it and say so.
+  $effect(() => {
+    if (running && !sharing) {
+      stop();
+      fail("Die Position wird nicht mehr geteilt. Die Fahrt wurde beendet.");
+    }
   });
 
   onMount(() => {
@@ -154,59 +179,134 @@
       stop();
     };
   });
+
+  const status = $derived(
+    closed
+      ? "Die Sammlung ist geschlossen."
+      : waiting
+        ? "Position wird gesucht …"
+        : running
+          ? `${MODE_LABEL[runMode]}: Fahrt läuft, ${marked} ${marked === 1 ? "Stück" : "Stücke"} markiert.`
+          : "Ohne Start wird nichts markiert.",
+  );
 </script>
 
-<section class="run" data-testid="run" data-running={running}>
-  <div class="modes" role="group" aria-label="Modus" data-testid="run-modes">
-    {#each Object.keys(MODE_LABEL) as m (m)}
-      <button
-        type="button"
-        class="mode"
-        class:selected={selectedMode === m}
-        aria-pressed={selectedMode === m}
-        data-testid={`run-mode-${m}`}
-        disabled={running || closed}
-        onclick={() => (selectedMode = m as Mode)}>{MODE_LABEL[m as Mode]}</button
-      >
-    {/each}
-  </div>
-  {#if notice !== undefined}
-    <p class="notice" data-testid="own-area-notice">
-      Hinweis: {notice ? `«${notice}»` : "Dieses Gebiet"} haben Sie selbst gesammelt. Kontrollieren ist trotzdem erlaubt.
-    </p>
+<section class="dock" class:closed data-testid="run" data-running={running}>
+  {#if closed}
+    <p class="closed-text" data-testid="run-status">{status}</p>
+  {:else}
+    <div class="modes" role="group" aria-label="Was machst du?" data-testid="run-modes">
+      {#each Object.keys(MODE_LABEL) as m (m)}
+        <button
+          type="button"
+          class="mode"
+          class:selected={selectedMode === m}
+          aria-pressed={selectedMode === m}
+          data-testid={`run-mode-${m}`}
+          disabled={running || waiting}
+          onclick={() => (selectedMode = m as Mode)}>{MODE_LABEL[m as Mode]}</button
+        >
+      {/each}
+    </div>
+    <button
+      type="button"
+      class="toggle"
+      class:running
+      class:control={!running && selectedMode === "control"}
+      data-testid={running ? "run-stop" : "run-start"}
+      disabled={waiting}
+      onclick={() => (running ? stop() : void start())}
+    >
+      <span class="label">{running ? "Stop" : "Start"}</span>
+      <span class="sub" data-testid="run-status" role="status">{status}</span>
+    </button>
   {/if}
-  <button
-    type="button"
-    class="toggle"
-    class:running
-    data-testid={running ? "run-stop" : "run-start"}
-    disabled={closed}
-    onclick={() => (running ? stop() : void start())}
-  >
-    {running ? "Stop" : "Start"}
-  </button>
-  <p class="status" data-testid="run-status">
-    {#if closed}
-      Die Sammlung ist geschlossen.
-    {:else if running}
-      {MODE_LABEL[runMode]}: Fahrt läuft, {marked} Stücke markiert.
-    {:else}
-      Ohne Start wird nichts markiert.
-    {/if}
-  </p>
-  {#if message}<p class="error" data-testid="run-message">{message}</p>{/if}
 </section>
 
 <style>
-  .run { position: fixed; z-index: 2; bottom: 1rem; left: 50%; transform: translateX(-50%); text-align: center; font-family: system-ui, sans-serif; }
-  .modes { display: flex; justify-content: center; gap: 0.4rem; margin-bottom: 0.4rem; }
-  .mode { min-height: 2.5rem; padding: 0 1rem; font-size: 1rem; border: 2px solid #2e6f9e; border-radius: 0.6rem; background: white; color: #2e6f9e; }
-  .mode.selected { background: #2e6f9e; color: white; }
-  .mode:disabled:not(.selected) { opacity: 0.5; }
-  .notice { margin: 0 auto 0.4rem; background: #fff3cd; border-radius: 4px; padding: 0.2rem 0.6rem; font-size: 0.85rem; display: inline-block; max-width: 20rem; }
-  .toggle { min-width: 12rem; min-height: 4.5rem; font-size: 2rem; font-weight: bold; border: 0; border-radius: 1rem; color: white; background: #2e9e4f; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5); }
-  .toggle.running { background: #b00020; }
-  .toggle:disabled { background: #7a8793; }
-  .status { margin: 0.4rem auto 0; background: white; border-radius: 4px; padding: 0.2rem 0.6rem; font-size: 0.9rem; display: inline-block; }
-  .error { color: #b00020; background: white; font-size: 0.85rem; margin: 0.2rem 0 0; }
+  .dock {
+    position: fixed;
+    z-index: 20;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: var(--dock-h);
+    display: flex;
+    gap: 8px;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: #fff;
+    border-top: 2px solid #14202b;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.25);
+  }
+  @media (min-width: 700px) {
+    .dock {
+      right: auto;
+      width: var(--zone-w);
+    }
+  }
+  .closed-text {
+    margin: auto;
+    font-weight: 700;
+  }
+  .modes {
+    flex: none;
+    width: 8.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .mode {
+    flex: 1;
+    min-height: 44px;
+    padding: 0 8px;
+    font-size: 1rem;
+    border-width: 3px;
+  }
+  .mode.selected {
+    background: #0b5cad;
+    border-color: #0b5cad;
+    color: #fff;
+  }
+  .mode:disabled:not(.selected) {
+    background: #eef2f5;
+  }
+  .mode:disabled.selected {
+    background: #0b5cad;
+    color: #fff;
+    opacity: 0.85;
+  }
+  .toggle {
+    flex: 1;
+    min-width: 0;
+    min-height: 76px;
+    flex-direction: column;
+    gap: 2px;
+    border: 0;
+    border-radius: 16px;
+    color: #fff;
+    background: #17692f;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  }
+  .toggle.control {
+    background: #0b5cad;
+  }
+  .toggle.running {
+    background: #b3001b;
+  }
+  .toggle:disabled {
+    background: #5d6a75;
+    color: #fff;
+  }
+  .label {
+    font-size: 1.875rem;
+    line-height: 1.1;
+    font-weight: 800;
+  }
+  .sub {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 0 6px;
+    text-align: center;
+  }
 </style>

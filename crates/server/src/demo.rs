@@ -61,6 +61,7 @@ async fn create_collection(
         .create_layout(municipality.id, "Demo-Gebietsaufteilung", None)
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
+    add_default_areas(&mut store, &layout).map_err(internal)?;
     match store
         .create_collection(layout.id, &day, None, &crate::token::random_hex())
         .map_err(internal)?
@@ -71,6 +72,77 @@ async fn create_collection(
         )),
         _ => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
+}
+
+/// Names of the demo areas along the longer side of the municipality: west to east, or north to south.
+const WEST_EAST: [&str; 3] = ["West", "Mitte", "Ost"];
+const NORTH_SOUTH: [&str; 3] = ["Nord", "Mitte", "Süd"];
+
+/// Splits the bounds of the layout's streets into three strips along the longer side and makes
+/// each an area, so a demo shows claims and area bars. Data-driven: works for any municipality.
+fn add_default_areas(
+    store: &mut Store,
+    layout: &crate::store::AreaLayout,
+) -> Result<(), crate::store::StoreError> {
+    let coords: Vec<_> = store
+        .pieces(layout.version_id)?
+        .into_iter()
+        .flat_map(|p| p.geometry)
+        .collect();
+    if coords.is_empty() {
+        return Ok(());
+    }
+    let fold = |f: fn(f64, f64) -> f64, init: f64, get: fn(&domain::Coord) -> f64| {
+        coords.iter().map(get).fold(init, f)
+    };
+    let (west, east) = (
+        fold(f64::min, f64::MAX, |c| c.lon),
+        fold(f64::max, f64::MIN, |c| c.lon),
+    );
+    let (south, north) = (
+        fold(f64::min, f64::MAX, |c| c.lat),
+        fold(f64::max, f64::MIN, |c| c.lat),
+    );
+    // Degrees of longitude are shorter than degrees of latitude; compare in metres, roughly.
+    let wide = (east - west) * south.to_radians().cos() >= north - south;
+    let margin = 0.0002;
+    let (lo, hi, names) = if wide {
+        (west, east, WEST_EAST)
+    } else {
+        (south, north, NORTH_SOUTH)
+    };
+    let step = (hi - lo) / 3.0;
+    for (i, name) in names.iter().enumerate() {
+        let mut a = lo + step * i as f64;
+        let mut b = lo + step * (i + 1) as f64;
+        if i == 0 {
+            a -= margin;
+        }
+        if i == 2 {
+            b += margin;
+        }
+        let corner = |along: f64, across: f64| {
+            if wide {
+                domain::Coord {
+                    lon: along,
+                    lat: across,
+                }
+            } else {
+                domain::Coord {
+                    lon: across,
+                    lat: along,
+                }
+            }
+        };
+        let (c0, c1) = if wide {
+            (south - margin, north + margin)
+        } else {
+            (west - margin, east + margin)
+        };
+        let polygon = [corner(a, c0), corner(b, c0), corner(b, c1), corner(a, c1)];
+        store.create_area(layout.id, name, &polygon)?;
+    }
+    Ok(())
 }
 
 /// `POST /demo/collections` (`{day?}`): a demo collection with a join link. The caller nests

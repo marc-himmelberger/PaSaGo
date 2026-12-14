@@ -130,7 +130,7 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
           hud = document.createElement("div");
           hud.dataset.testid = "simulator-hud";
           hud.style.cssText =
-            "position:fixed;bottom:0.5rem;left:0.5rem;background:#fff8c5;border:1px solid #b59f00;padding:0.3rem 0.6rem;font:0.8rem system-ui;z-index:10";
+            "position:fixed;top:calc(60px + env(safe-area-inset-top, 0px));left:0;right:0;background:#fff8c5;border-bottom:1px solid #b59f00;padding:0.1rem 0.5rem;font:0.7rem system-ui;z-index:14;pointer-events:none;text-align:center";
           hud.textContent = `Simulator (Seed ${options.seed}, Rauschen ${options.noiseM} m): W A S D steuern, J Sprung`;
           document.body.append(hud);
           if (!options.manual) timer = setInterval(tickOnce, options.tickMs);
