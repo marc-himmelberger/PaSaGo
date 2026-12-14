@@ -135,7 +135,7 @@
     // Marking what is already marked changes nothing: say so, offer no Rückgängig (the domain decides).
     const domain = await loadDomain();
     if (domain.halvesToChange(JSON.stringify(log.state.pieces), JSON.stringify(targets), false) === 0) {
-      showToast({ text: `${what}: schon gesammelt, nichts geändert.`, testid: "mark-noop", ms: 4000 });
+      showToast({ text: `${what}: nichts geändert, schon gesammelt oder kontrolliert.`, testid: "mark-noop", ms: 4000 });
       return;
     }
     const result = await log.send({ type: "mark_collected", pieces: targets });
@@ -458,7 +458,7 @@
     border: 3px solid #ff9800;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .selection {
       left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       right: auto;
@@ -485,7 +485,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .candidate {
       left: calc(var(--zone-w) + 16px);
       transform: none;

@@ -4,8 +4,8 @@
   // (progress, sync status, menu), a bottom sheet (vehicle, areas, tools) and the docked
   // Start/Stop bar. Nothing of it overlaps another part: the sheet lives between the bars.
   import { onMount } from "svelte";
-  import maplibregl from "maplibre-gl";
-  import { Protocol } from "pmtiles";
+  import type maplibregl from "maplibre-gl";
+  import { loadMaplibre } from "./maplibre";
   import { preloadBaseMap } from "./mapCache";
   import { areaColor, baseMapStyle, collectionPieceLayers, loadTilesUrl, streetLabelLayer } from "./map";
   import type { Area as CollectionArea } from "./types";
@@ -97,6 +97,7 @@
   // Set once the map has loaded, so the position markers can be added.
   let readyMap = $state<maplibregl.Map>();
   let drawing = false;
+  let destroyed = false;
   // The position switch and the run: the run reads the fixes of the same position source.
   let positions = $state<ReturnType<typeof Positions>>();
   let run = $state<ReturnType<typeof Run>>();
@@ -105,6 +106,9 @@
   let ownAreaNotice = $state<string | undefined>(undefined);
   let noticeDismissed = $state("");
   let tool = $state<"tap" | "drag">("tap");
+  // The map follows the own vehicle while a position is shared; a manual pan pauses it.
+  let follow = $state(false);
+  let runActive = $state(false);
   let streetNames = $state<Record<number, string>>({});
   let progress = $state<Progress | null>(null);
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
@@ -199,6 +203,8 @@
   }
 
   async function drawMap(current: View) {
+    const [maplibregl, { Protocol }] = await Promise.all([loadMaplibre(), import("pmtiles")]);
+    if (destroyed) return;
     const protocol = new Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
     // After joining, the base map is loaded in advance (FR-37).
@@ -264,6 +270,7 @@
         .setLngLat([current.collection_point.lon, current.collection_point.lat])
         .addTo(m);
       pieceCount = pieces.features.length;
+      m.on("dragstart", () => (follow = false));
       mapReady = true;
       readyMap = m;
     });
@@ -342,10 +349,12 @@
     } catch {
       // Show the hint.
     }
-    const query = window.matchMedia("(min-width: 700px)");
+    const query = window.matchMedia("(min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px)");
     wide = query.matches;
     const onQuery = () => (wide = query.matches);
     query.addEventListener("change", onQuery);
+    // The form is usable first; the map code is fetched while the nickname is typed.
+    const prefetch = setTimeout(() => void loadMaplibre(), 600);
     (async () => {
       const res = await fetch(`/api/join/${token}`);
       if (!res.ok) return (unknown = true);
@@ -358,10 +367,12 @@
     const offSync = sync.onStatus((s) => (syncState = s));
     return () => {
       clearInterval(timer);
+      clearTimeout(prefetch);
       query.removeEventListener("change", onQuery);
       offSync();
       map?.remove();
-      maplibregl.removeProtocol("pmtiles");
+      destroyed = true;
+      if (map) void loadMaplibre().then((l) => l.removeProtocol("pmtiles"));
       hideToast();
     };
   });
@@ -397,6 +408,11 @@
     if (!mapReady) return;
     const timer = setTimeout(() => (hintTimedOut = true), 12_000);
     return () => clearTimeout(timer);
+  });
+
+  // A run (Start) starts following the own vehicle; Stop ends it. A manual pan pauses it, the button resumes it.
+  $effect(() => {
+    follow = runActive;
   });
 
   // Progress is there from the start, also while the log is still empty (it only reports when it grows).
@@ -485,10 +501,16 @@
     </div>
 
     {#if !toolsHidden}
-      <MapTools map={readyMap} bind:tool closed={view.closed} />
+      <MapTools map={readyMap} bind:tool closed={view.closed} bind:follow canFollow={sharing && !view.closed} />
     {/if}
 
-    <Sheet bind:snap bind:px={sheetPx} bind:zoneHeight scrollKey={tab}>
+    <Sheet
+      bind:snap
+      bind:px={sheetPx}
+      bind:zoneHeight
+      scrollKey={tab}
+      fitTo={zoneHeight < 560 && nextStep === "vehicle" && tab === "vehicle" ? '[data-testid="next-step-vehicle"]' : undefined}
+    >
       {#snippet tabs()}
         {#each TABS as id (id)}
           <button
@@ -529,6 +551,7 @@
               map={readyMap}
               ownVehicleId={myVehicle?.id}
               closed={view?.closed}
+              {follow}
               onFix={(fix) => run?.onFix(fix)}
             />
           {/snippet}
@@ -565,6 +588,7 @@
     <Run
       bind:this={run}
       bind:ownAreaNotice
+      bind:running={runActive}
       {token}
       {session}
       me={view.me.id}
@@ -644,7 +668,7 @@
   .banners {
     position: fixed;
     z-index: 15;
-    top: calc(var(--hud-h) + 8px);
+    top: calc(var(--hud-h) + var(--sim-h, 0px) + 8px);
     left: 8px;
     right: 8px;
     display: flex;
@@ -652,7 +676,7 @@
     gap: 6px;
     pointer-events: none;
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .banners {
       left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       max-width: 34rem;

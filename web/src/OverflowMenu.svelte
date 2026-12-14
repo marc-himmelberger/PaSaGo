@@ -116,7 +116,7 @@
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .page {
       left: auto;
       width: min(30rem, 100vw);

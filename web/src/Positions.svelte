@@ -5,7 +5,8 @@
   // they use their own light endpoint (see crates/server/src/positions.rs).
   // Positions come only from the position source interface (positionSource.ts).
   import { onMount } from "svelte";
-  import maplibregl from "maplibre-gl";
+  import type maplibregl from "maplibre-gl";
+  import { maplibre } from "./maplibre";
   import type { VehicleIconId } from "./oplog";
   import { iconSvg } from "./vehicleIcons";
   import { createPositionSource, type Fix, type PositionSource } from "./positionSource";
@@ -24,6 +25,7 @@
     sharing = $bindable(false),
     ownVehicleId,
     closed = false,
+    follow = false,
   }: {
     token: string;
     session: () => string;
@@ -38,6 +40,8 @@
     ownVehicleId?: string;
     /** A closed collection takes no more positions: the switch is not offered. */
     closed?: boolean;
+    /** The map follows the own vehicle's position (paused by a manual pan, see Join.svelte). */
+    follow?: boolean;
   } = $props();
 
   const POLL_MS = 3000;
@@ -154,10 +158,13 @@
         element.className = "vehicle-marker";
         element.dataset.testid = "vehicle-marker";
         element.innerHTML = '<span class="pin"></span><span class="name"></span><span class="age"></span>';
-        entry = { marker: new maplibregl.Marker({ element }).setLngLat([v.position.lon, v.position.lat]).addTo(map), element };
+        entry = { marker: new (maplibre().Marker)({ element }).setLngLat([v.position.lon, v.position.lat]).addTo(map), element };
         markers.set(v.vehicle_id, entry);
       }
       entry.marker.setLngLat([v.position.lon, v.position.lat]);
+      if (follow && v.vehicle_id === ownVehicleId && !v.position.outdated) {
+        map.easeTo({ center: [v.position.lon, v.position.lat], duration: 500, essential: true });
+      }
       const el = entry.element;
       el.dataset.outdated = String(v.position.outdated);
       el.dataset.team = v.team_name;
@@ -286,23 +293,32 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    max-width: 70vw;
-    padding: 2px 10px 2px 3px;
+    max-width: min(70vw, 11rem);
+    padding: 2px 8px 2px 3px;
     background: #fff;
     border: 2px solid #14202b;
     border-radius: 20px;
     color: #14202b;
-    font: 700 0.9375rem/1.2 system-ui, sans-serif;
+    font: 700 0.8125rem/1.2 system-ui, sans-serif;
     white-space: nowrap;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   }
+  :global(.vehicle-marker .name) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  :global(.vehicle-marker .age) {
+    flex: none;
+  }
   :global(.vehicle-marker .pin) {
+    flex: none;
     display: inline-flex;
     width: 30px;
     height: 30px;
   }
   :global(.vehicle-marker[data-own="true"]) {
-    border: 4px solid #0b5cad;
+    border: 3px solid #0b5cad;
   }
   :global(.vehicle-marker[data-outdated="true"]) {
     background: #e3e7ea;

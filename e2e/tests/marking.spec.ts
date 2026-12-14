@@ -91,7 +91,7 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
   // Tapping the same street again (from the other window) changes nothing.
   const tapAgain = screenOf(ben, center, 8.0, 47.0006);
   await ben.mouse.click(tapAgain.x, tapAgain.y);
-  await expect(ben.getByTestId("mark-feedback")).toContainText("Hauptstrasse markiert");
+  await expect(ben.getByTestId("mark-noop")).toContainText("nichts geändert");
   await anna.waitForTimeout(500);
   expect((await measures(anna, "overall-progress")).collected).toBeCloseTo(afterHaupt.collected, 3);
 

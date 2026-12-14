@@ -237,6 +237,26 @@
     min-height: 56px;
     font-size: 1.1875rem;
   }
+  /* A short screen: the first step is a compact card, so the map keeps 40 % of the screen. */
+  @media (max-height: 700px) {
+    .next {
+      gap: 2px;
+      padding: 6px 12px;
+      border-width: 2px;
+    }
+    .next .muted {
+      display: none;
+    }
+    .next .step {
+      font-size: 0.75rem;
+    }
+    .next h3 {
+      font-size: 1.0625rem;
+    }
+    .next .big {
+      min-height: 48px;
+    }
+  }
   .mine,
   .vehicle {
     display: flex;

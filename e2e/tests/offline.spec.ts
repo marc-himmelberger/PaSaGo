@@ -77,6 +77,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   await expect(status).toHaveAttribute("data-status", "offline");
   await expect(status).not.toContainText(/\d/);
 
+
   // She taps Hauptstrasse. It is stored on the device and shown to her at once.
   const tap = screenOf(anna.page, center, 8.0, 47.0004);
   await anna.page.mouse.click(tap.x, tap.y);
@@ -116,7 +117,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   // Marking the same street again from Ben's side (who saw it Open) does not undo anything.
   const again = screenOf(ben.page, center, 8.0, 47.0006);
   await ben.page.mouse.click(again.x, again.y);
-  await expect(ben.page.getByTestId("mark-feedback")).toContainText("Hauptstrasse markiert");
+  await expect(ben.page.getByTestId("mark-noop")).toContainText("nichts geändert");
   await ben.page.waitForTimeout(500);
   expect(await collected(ben.page)).toBeGreaterThan(99);
   expect(await collected(anna.page)).toBeGreaterThan(99);

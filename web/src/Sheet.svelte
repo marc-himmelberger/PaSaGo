@@ -8,12 +8,15 @@
   export type Snap = "peek" | "half" | "full";
   /** The height of the closed sheet: a grip row (44 px) and the tab row (52 px). */
   const PEEK = 96;
+  /** The content area's top border and padding. */
+  const CONTENT_CHROME = 22;
 
   let {
     snap = $bindable("peek"),
     px = $bindable(0),
     zoneHeight = $bindable(0),
     scrollKey,
+    fitTo,
     tabs,
     children,
   }: {
@@ -24,13 +27,36 @@
     zoneHeight?: number;
     /** When it changes, the content scrolls back to the top (a new tab). */
     scrollKey?: string;
+    /** A CSS selector: when it matches, the open sheet is only as tall as the page down to that element (a compact first step on a small screen). */
+    fitTo?: string;
     tabs: Snippet;
     children: Snippet;
   } = $props();
 
+  /** The natural height of the page shown: a short page does not open a tall sheet over the map. */
+  let innerHeight = $state(0);
+  let innerEl = $state<HTMLDivElement>();
+  let fitHeight = $state<number | undefined>();
+  $effect(() => {
+    const el = innerEl;
+    const selector = fitTo;
+    if (!el) return;
+    const measure = () => {
+      const target = selector ? el.querySelector<HTMLElement>(selector) : null;
+      fitHeight = target ? target.offsetTop + target.offsetHeight : undefined;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  });
   const heights = $derived({
     peek: PEEK,
-    half: Math.min(zoneHeight, Math.max(Math.round(zoneHeight * 0.74), 320)),
+    half: Math.min(
+      zoneHeight,
+      Math.max(Math.round(zoneHeight * 0.74), 320),
+      Math.max(PEEK + 120, PEEK + (fitHeight === undefined ? CONTENT_CHROME + innerHeight : 12 + fitHeight)),
+    ),
     full: zoneHeight,
   });
   let dragDy = $state<number | null>(null);
@@ -113,7 +139,7 @@
       <div class="tabs" role="tablist">{@render tabs()}</div>
     </div>
     <div class="content" bind:this={contentEl} inert={snap === "peek" && dragDy === null}>
-      {@render children()}
+      <div class="inner" bind:this={innerEl} bind:clientHeight={innerHeight}>{@render children()}</div>
     </div>
   </section>
 </div>
@@ -145,7 +171,7 @@
   .sheet.dragging {
     transition: none;
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .sheet {
       border-radius: 0 22px 0 0;
     }
@@ -177,6 +203,10 @@
     gap: 6px;
     padding: 0 8px 8px;
     height: 52px;
+  }
+  .inner {
+    position: relative;
+    display: flow-root;
   }
   .content {
     flex: 1;

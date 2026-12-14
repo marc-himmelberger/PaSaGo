@@ -44,7 +44,7 @@
   .slot.wide {
     right: 8px;
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .slot {
       right: 72px;
       left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
