@@ -27,6 +27,7 @@
     share,
     areas = [],
     ownAreaNotice = $bindable(undefined),
+    running = $bindable(false),
     onNeedVehicle,
   }: {
     token: string;
@@ -41,6 +42,8 @@
     areas?: Area[];
     /** The name of the own area when the next run controls it (FR-28), or undefined. */
     ownAreaNotice?: string | undefined;
+    /** Whether a run is going (between Start and Stop). */
+    running?: boolean;
     /** Asks the page to show the vehicle step. */
     onNeedVehicle?: () => void;
   } = $props();
@@ -62,7 +65,6 @@
         ? (areas.find((a) => a.id === claimed)?.name ?? "")
         : undefined;
   });
-  let running = $state(false);
   let waiting = $state(false);
   let marked = $state(0);
   let logState: CollectionState | undefined;
@@ -238,7 +240,7 @@
     border-top: 2px solid #14202b;
     box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.25);
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .dock {
       right: auto;
       left: env(safe-area-inset-left, 0px);
@@ -311,7 +313,7 @@
     text-align: center;
   }
   /* A landscape phone has little height: the two modes sit side by side and Start is 60 px high. */
-  @media (max-height: 480px) {
+  @media (max-height: 700px) {
     .modes {
       width: auto;
       flex-direction: row;
@@ -344,6 +346,36 @@
     }
     .toggle:not(.running) .sub {
       display: none;
+    }
+  }
+  /* In the left column of a wide screen there is no room for side-by-side modes: stack them. */
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+    .modes {
+      width: 8.75rem;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 4px;
+    }
+    .mode {
+      flex: 1;
+      padding: 0 8px;
+      font-size: 1rem;
+    }
+    .toggle {
+      min-height: 76px;
+      gap: 2px;
+    }
+    .label {
+      font-size: 1.875rem;
+      line-height: 1.1;
+    }
+    .sub {
+      font-size: 0.8125rem;
+      line-height: 1.2;
+      display: block;
+    }
+    .toggle:not(.running) .sub {
+      display: block;
     }
   }
 </style>

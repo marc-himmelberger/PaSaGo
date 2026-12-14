@@ -1,9 +1,6 @@
 import { mount } from "svelte";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./app.css";
-import App from "./App.svelte";
-import Admin from "./Admin.svelte";
-import Join from "./Join.svelte";
 
 // The Platform Admin page is a separate entry at /#admin; participants never see it.
 // A collection's join link is /#join/<token> (PRD FR-8).
@@ -12,7 +9,9 @@ import Join from "./Join.svelte";
 if (__PASAGO_DEMO__) void import("./demo/scriptInterface").then((m) => m.installScriptInterface());
 const target = document.getElementById("app")!;
 const join = location.hash.match(/^#join\/([0-9a-f]+)$/);
-if (join) mount(Join, { target, props: { token: join[1] } });
+// Each page is its own chunk: the join page does not load the admin code (or the QR encoder).
+if (join) void import("./Join.svelte").then(({ default: Join }) => mount(Join, { target, props: { token: join[1] } }));
 else if (__PASAGO_DEMO__ && location.hash === "#demo") {
   void import("./demo/DemoStart.svelte").then(({ default: DemoStart }) => mount(DemoStart, { target }));
-} else mount(/^#admin(\/|$)/.test(location.hash) ? Admin : App, { target });
+} else if (/^#admin(\/|$)/.test(location.hash)) void import("./Admin.svelte").then(({ default: Admin }) => mount(Admin, { target }));
+else void import("./App.svelte").then(({ default: App }) => mount(App, { target }));

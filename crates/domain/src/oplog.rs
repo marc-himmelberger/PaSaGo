@@ -621,9 +621,64 @@ pub fn state_from_json(log_json: &str) -> Result<String, serde_json::Error> {
     serde_json::to_string(&State::from_log(&log))
 }
 
+/// How many halves of the targeted pieces a marking would change: a Collect marking changes the
+/// Open halves, a Control marking the Collected ones (`controlling`). `pieces_json` is the
+/// `pieces` map of the state (`"way:index"` to both halves). 0 means the marking would change
+/// nothing, so the page says so instead of reporting a marking that did not happen.
+///
+/// # Errors
+/// If a JSON input is not of the expected shape.
+pub fn halves_to_change_json(
+    pieces_json: &str,
+    targets_json: &str,
+    controlling: bool,
+) -> Result<usize, serde_json::Error> {
+    let known: BTreeMap<String, HalfStatuses> = serde_json::from_str(pieces_json)?;
+    let targets: Vec<PieceTarget> = serde_json::from_str(targets_json)?;
+    let from = if controlling {
+        PieceStatus::Collected
+    } else {
+        PieceStatus::Open
+    };
+    Ok(targets
+        .iter()
+        .map(|t| {
+            let statuses = known
+                .get(&format!("{}:{}", t.way, t.index))
+                .copied()
+                .unwrap_or(HalfStatuses::OPEN);
+            match t.side {
+                Some(Side::Left) => usize::from(statuses.left == from),
+                Some(Side::Right) => usize::from(statuses.right == from),
+                None => usize::from(statuses.left == from) + usize::from(statuses.right == from),
+            }
+        })
+        .sum())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_marking_of_collected_pieces_would_change_nothing() {
+        let known = r#"{"1:0":{"left":"collected","right":"collected"},"1:1":{"left":"collected","right":"open"}}"#;
+        let n = |targets: &str, controlling| {
+            halves_to_change_json(known, targets, controlling).unwrap()
+        };
+        // Collect: an untouched piece (2 halves) and the open half of 1:1 change; 1:0 does not.
+        assert_eq!(n(r#"[{"way":1,"index":0}]"#, false), 0);
+        assert_eq!(
+            n(
+                r#"[{"way":1,"index":0},{"way":1,"index":1},{"way":9,"index":0}]"#,
+                false
+            ),
+            3
+        );
+        assert_eq!(n(r#"[{"way":1,"index":1,"side":"left"}]"#, false), 0);
+        // Control: only collected halves change.
+        assert_eq!(n(r#"[{"way":1,"index":0},{"way":9,"index":0}]"#, true), 2);
+        assert_eq!(n(r#"[{"way":9,"index":0}]"#, true), 0);
+    }
 
     fn op(id: &str, author: i64, kind: OperationKind) -> Operation {
         Operation {

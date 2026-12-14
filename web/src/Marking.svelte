@@ -14,6 +14,7 @@
   import { loadDomain } from "./domain";
   import { HIT_LAYER, nearestPiece } from "./map";
   import { showToast } from "./toast.svelte";
+  import { portal } from "./portal";
   import { markedToast } from "./undo";
   import { getLog, type CollectionState, type PieceTarget } from "./oplog";
 
@@ -68,6 +69,10 @@
   let both = $state(false);
   let selection = $state<{ label: string; targets: PieceTarget[] }[]>([]);
   let preview = new Set<string>();
+  /** The street under the finger or pointer: highlighted and named before and while it is marked. */
+  let candidate = $state<string | undefined>();
+  let candidateKeys = new Set<string>();
+  let candidateTimer: ReturnType<typeof setTimeout> | undefined;
   let ignoreClicksUntil = 0;
 
   const headers = () => ({ "X-Session": session() });
@@ -82,7 +87,7 @@
     const source = map?.getSource("pieces") as maplibregl.GeoJSONSource | undefined;
     if (!source || features.length === 0) return;
     const known = logState?.pieces ?? {};
-    const picked = new Set([...selection.flatMap((g) => g.targets.map(keyOf)), ...preview]);
+    const picked = new Set([...selection.flatMap((g) => g.targets.map(keyOf)), ...preview, ...candidateKeys]);
     const painted = features.map((f) => {
       const key = `${f.properties.way}:${f.properties.index}`;
       const entry = known[key];
@@ -127,6 +132,12 @@
   }
 
   async function send(targets: PieceTarget[], what: string) {
+    // Marking what is already marked changes nothing: say so, offer no Rückgängig (the domain decides).
+    const domain = await loadDomain();
+    if (domain.halvesToChange(JSON.stringify(log.state.pieces), JSON.stringify(targets), false) === 0) {
+      showToast({ text: `${what}: nichts geändert, schon gesammelt oder kontrolliert.`, testid: "mark-noop", ms: 4000 });
+      return;
+    }
     const result = await log.send({ type: "mark_collected", pieces: targets });
     if (result.ok) {
       markedToast(log, `${what} markiert`, result.id, result.queued);
@@ -171,13 +182,40 @@
   async function tap(event: maplibregl.MapMouseEvent) {
     if (!map || closed || Date.now() < ignoreClicksUntil) return;
     const found = pick(event.point);
-    if (!found) return;
+    if (!found) {
+      clearCandidate();
+      showToast({ text: "Keine Strasse getroffen. Tippe näher an die Linie.", testid: "no-street", ms: 2500 });
+      return;
+    }
     const { props, side } = found;
     const domain = await loadDomain();
     const tapJson = JSON.stringify({ way: props.way, index: props.index, ...(side ? { side } : {}) });
     let targets: PieceTarget[] = JSON.parse(domain.tapTargets(wireJson, tapJson));
     if (both) targets = JSON.parse(domain.bothHalves(JSON.stringify(targets)));
     await chosen(targets, props.street ?? "Strasse");
+  }
+
+  function clearCandidate() {
+    clearTimeout(candidateTimer);
+    candidate = undefined;
+    if (candidateKeys.size > 0) {
+      candidateKeys = new Set();
+      paint();
+    }
+  }
+
+  /** On touch or press: highlights the nearest street and names it, before the tap marks it. */
+  async function showCandidate(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    clearTimeout(candidateTimer);
+    if (closed) return;
+    const found = pick(event.point);
+    if (!found) return clearCandidate();
+    candidate = found.props.street ?? "Strasse ohne Namen";
+    const domain = await loadDomain();
+    const tapJson = JSON.stringify({ way: found.props.way, index: found.props.index, ...(found.side ? { side: found.side } : {}) });
+    candidateKeys = new Set((JSON.parse(domain.tapTargets(wireJson, tapJson)) as PieceTarget[]).map(keyOf));
+    paint();
+    candidateTimer = setTimeout(clearCandidate, 2500);
   }
 
   // Dragging along a street (FR-24): only in the drag tool.
@@ -187,6 +225,7 @@
 
   function dragStart(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
     drag = undefined;
+    void showCandidate(event);
     if (tool !== "drag" || closed) return;
     const found = pick(event.point);
     // A drag that starts on a street marks the range; one that starts beside it pans the map.
@@ -270,6 +309,7 @@
       paint();
     })();
     m.on("click", handler);
+    m.on("movestart", clearCandidate);
     m.on("mousedown", dragStart);
     m.on("touchstart", dragStart);
     m.on("mousemove", dragMove);
@@ -287,6 +327,8 @@
     return () => {
       active = false;
       m.off("click", handler);
+      m.off("movestart", clearCandidate);
+      clearTimeout(candidateTimer);
       m.off("mousedown", dragStart);
       m.off("touchstart", dragStart);
       m.off("mousemove", dragMove);
@@ -341,8 +383,13 @@
   {/if}
 </section>
 
+{#if candidate && !closed}
+  <p class="candidate" data-testid="street-chip" role="status" use:portal>{candidate}</p>
+{/if}
+
+<!-- Outside the sheet: its content is inert while the sheet is closed, and the bar must work then (US 27). -->
 {#if multi && !closed}
-  <div class="selection" data-testid="selection" data-count={selection.length} role="status">
+  <div class="selection" use:portal data-testid="selection" data-count={selection.length} role="status">
     <span class="count" data-testid="selection-count">
       {selection.length === 0 ? "Tippe Strassen an" : selection.length === 1 ? "1 Strasse" : `${selection.length} Strassen`}
     </span>
@@ -411,12 +458,38 @@
     border: 3px solid #ff9800;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .selection {
       left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       right: auto;
       width: min(28rem, calc(100vw - var(--zone-w) - 88px));
       bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+  .candidate {
+    position: fixed;
+    z-index: 29;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(var(--dock-h) + var(--lift) + 76px);
+    max-width: calc(100vw - 80px);
+    margin: 0;
+    padding: 6px 14px;
+    border-radius: 18px;
+    background: #fff;
+    border: 2px solid #ff9800;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    font-weight: 700;
+    pointer-events: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+    .candidate {
+      left: calc(var(--zone-w) + 16px);
+      transform: none;
+      bottom: calc(80px + env(safe-area-inset-bottom, 0px));
     }
   }
   .count {

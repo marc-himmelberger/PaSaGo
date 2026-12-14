@@ -9,7 +9,16 @@
     map,
     tool = $bindable("tap"),
     closed,
-  }: { map: maplibregl.Map | undefined; tool?: "tap" | "drag"; closed: boolean } = $props();
+    follow = $bindable(false),
+    canFollow = false,
+  }: {
+    map: maplibregl.Map | undefined;
+    tool?: "tap" | "drag";
+    closed: boolean;
+    /** The map follows the own vehicle (on while a position is shared, off after a manual pan). */
+    follow?: boolean;
+    canFollow?: boolean;
+  } = $props();
 
   let legend = $state(false);
 </script>
@@ -31,6 +40,19 @@
     >
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 18 L20 6" stroke="currentColor" stroke-width="3" stroke-linecap="round" /><circle cx="4" cy="18" r="2.6" fill="currentColor" /><circle cx="20" cy="6" r="2.6" fill="currentColor" /></svg>
       <span>Ziehen</span>
+    </button>
+  {/if}
+  {#if canFollow}
+    <button
+      type="button"
+      class="mode"
+      class:on={follow}
+      aria-pressed={follow}
+      data-testid="follow-toggle"
+      onclick={() => (follow = !follow)}
+    >
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" /><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.4" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
+      <span>Zentrieren</span>
     </button>
   {/if}
   <button type="button" class="round" aria-label="Legende" aria-pressed={legend} data-testid="legend-toggle" onclick={() => (legend = !legend)}>
@@ -57,7 +79,7 @@
     align-items: flex-end;
     gap: 8px;
   }
-  @media (min-width: 700px) {
+  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .tools {
       bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     }

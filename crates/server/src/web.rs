@@ -7,6 +7,8 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Json, Router, routing::get};
 use serde_json::{Value, json};
+use tower_http::compression::CompressionLayer;
+use tower_http::compression::predicate::{DefaultPredicate, Predicate};
 use tower_http::services::ServeDir;
 
 use crate::store::{Store, StoreError};
@@ -63,8 +65,24 @@ pub fn app(store: SharedStore, dirs: &AppDirs) -> Router {
         .nest("/api", crate::participant::router(store.clone()))
         .nest("/api", crate::oplog::router(store.clone()))
         .nest("/api", crate::positions::router(store))
-        .nest_service("/tiles", ServeDir::new(&dirs.tiles))
         .fallback_service(ServeDir::new(&dirs.web))
+        // Scripts, WASM, styles and JSON are compressed (gzip or brotli, as the browser accepts).
+        // The tile file is added after the layer: PMTiles reads exact byte ranges of it.
+        .layer(CompressionLayer::new().compress_when(DefaultPredicate::new().and(NotPartial)))
+        .nest_service("/tiles", ServeDir::new(&dirs.tiles))
+}
+
+/// Never compress a partial response (`206`, `Content-Range`): its bytes are addressed exactly.
+#[derive(Clone, Copy)]
+struct NotPartial;
+
+impl Predicate for NotPartial {
+    fn should_compress<B>(&self, response: &axum::http::Response<B>) -> bool {
+        response.status() != StatusCode::PARTIAL_CONTENT
+            && !response
+                .headers()
+                .contains_key(axum::http::header::CONTENT_RANGE)
+    }
 }
 
 struct ApiError(StatusCode);

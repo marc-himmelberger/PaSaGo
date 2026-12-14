@@ -217,6 +217,24 @@ pub fn history(log_json: &str, participant: f64) -> Result<String, JsError> {
     domain::history::history_json(log_json, participant).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// How many halves of the targeted pieces a marking would change (see
+/// `domain::oplog::halves_to_change_json`): 0 means "nothing to do".
+///
+/// # Errors
+/// If an input is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn halves_to_change(
+    pieces_json: &str,
+    targets_json: &str,
+    controlling: bool,
+) -> Result<f64, JsError> {
+    // A count of at most a few thousand: exact in a JS number.
+    #[allow(clippy::cast_precision_loss)]
+    domain::oplog::halves_to_change_json(pieces_json, targets_json, controlling)
+        .map(|n| n as f64)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

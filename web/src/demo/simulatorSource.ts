@@ -133,6 +133,8 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
             "position:fixed;top:calc(60px + env(safe-area-inset-top, 0px));left:0;right:0;background:#fff8c5;border-bottom:1px solid #b59f00;padding:0.1rem 0.5rem;font:0.7rem system-ui;z-index:14;pointer-events:none;text-align:center";
           hud.textContent = `Simulator (Seed ${options.seed}, Rauschen ${options.noiseM} m): W A S D steuern, J Sprung`;
           document.body.append(hud);
+          // The banners under the top bar make room for the strip.
+          document.documentElement.style.setProperty("--sim-h", "22px");
           if (!options.manual) timer = setInterval(tickOnce, options.tickMs);
           active = source;
           for (const resolve of waiting.splice(0)) resolve(source);
@@ -147,6 +149,7 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       hud?.remove();
+      document.documentElement.style.removeProperty("--sim-h");
       hud = undefined;
       held.clear();
       deliver = undefined;
