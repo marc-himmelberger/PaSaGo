@@ -42,6 +42,8 @@
     const res = await api("GET", `/municipalities/${municipality.id}/layouts`);
     if (res.ok) layouts = await res.json();
     if (layouts.length > 0 && !layoutId) layoutId = String(layouts[layouts.length - 1].id);
+    // Names are unique per municipality; list them alphabetically.
+    layouts = [...layouts].sort((a, b) => a.name.localeCompare(b.name, "de-CH", { numeric: true, sensitivity: "base" }));
   }
 
   async function loadToday() {
@@ -164,7 +166,11 @@
         <input type="date" lang="de-CH" bind:value={day} min={today || undefined} data-testid="collection-day" />
       </label>
     </div>
-    {#if day && !isPast}<p class="hint">Sammlung am {dayLabel(day)}</p>{/if}
+    {#if day && !isPast}
+      <p class="hint" data-testid="collection-summary">
+        Sammlung am {dayLabel(day)}{#each layouts.filter((l) => String(l.id) === layoutId) as l (l.id)} mit «{l.name}» (Strassendaten-Version {l.version.number}, {l.areas.length} Gebiete){/each}
+      </p>
+    {/if}
     {#if isPast}
       <p class="notice warn" role="alert" data-testid="past-warning">
         Dieser Tag liegt in der Vergangenheit. Die Sammlung wäre sofort geschlossen. Wähle heute oder einen späteren Tag.

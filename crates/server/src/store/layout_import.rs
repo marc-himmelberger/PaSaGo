@@ -56,6 +56,9 @@ pub struct ChangedPiece {
     /// Names of the areas the piece (or its halves) belonged to in the export.
     pub areas: Vec<String>,
     pub marking: Option<String>,
+    /// Points `[lon, lat]` of the piece as it was in the version the export was drawn on
+    /// (empty if unknown): lets the admin see where the change is.
+    pub geometry: Vec<[f64; 2]>,
 }
 
 /// What the admin reviews after an import (PRD FR-1a).
@@ -157,16 +160,29 @@ impl Store {
             .iter()
             .find(|v| v.number == doc.street_data_version)
             .map(|v| v.id);
+        let old_geometries = doc
+            .pieces
+            .iter()
+            .map(|p| {
+                Ok(self
+                    .old_shape(old_version_id, p)?
+                    .geometry
+                    .iter()
+                    .map(|c| [c.lon, c.lat])
+                    .collect::<Vec<_>>())
+            })
+            .collect::<Result<Vec<_>, LayoutImportError>>()?;
         let targets = if target_number == doc.street_data_version {
             self.same_version_pieces(version.id, doc)?
         } else {
             self.matched_pieces(version.id, old_version_id, doc)?
         };
 
+        let name = self.unique_layout_name(municipality_id, &doc.name, None)?;
         let tx = self.conn.transaction()?;
         tx.execute(
             "INSERT INTO area_layout (municipality_id, version_id, name) VALUES (?1, ?2, ?3)",
-            params![municipality_id, version.id, doc.name],
+            params![municipality_id, version.id, name],
         )?;
         let layout_id = tx.last_insert_rowid();
         let mut area_ids = HashMap::new();
@@ -186,7 +202,7 @@ impl Store {
                 .ok_or_else(|| LayoutImportError::Rejected(format!("unknown area {id}"))),
         };
         let mut changed = Vec::new();
-        for (p, target) in doc.pieces.iter().zip(targets) {
+        for ((p, target), old_geometry) in doc.pieces.iter().zip(targets).zip(old_geometries) {
             if p.area.is_some() && p.halves.is_some() {
                 return rejected(format!(
                     "piece {}/{} has an area and halves",
@@ -206,7 +222,7 @@ impl Store {
                 None => None,
             };
             let Some((piece_id, reversed)) = target else {
-                changed.push(changed_piece(doc, p));
+                changed.push(changed_piece(doc, p, old_geometry));
                 continue;
             };
             if let Some(area) = whole {
@@ -246,7 +262,7 @@ impl Store {
                 municipality_id,
                 version_id: version.id,
                 version_number: version.number,
-                name: doc.name.clone(),
+                name,
             },
             review: LayoutReview {
                 from_version: doc.street_data_version,
@@ -363,7 +379,7 @@ impl Store {
     }
 }
 
-fn changed_piece(doc: &LayoutExport, p: &PieceExport) -> ChangedPiece {
+fn changed_piece(doc: &LayoutExport, p: &PieceExport, geometry: Vec<[f64; 2]>) -> ChangedPiece {
     let name = |id: i64| {
         doc.areas
             .iter()
@@ -388,5 +404,6 @@ fn changed_piece(doc: &LayoutExport, p: &PieceExport) -> ChangedPiece {
         length_m: p.length_m,
         areas,
         marking: p.marking.clone(),
+        geometry,
     }
 }

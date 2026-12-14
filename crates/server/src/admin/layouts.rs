@@ -221,6 +221,30 @@ pub(super) async fn update_area(
     Ok(Json(area_view(&store, area)?))
 }
 
+#[derive(Deserialize)]
+pub(super) struct AreaName {
+    name: String,
+}
+
+/// Renames an area; pieces and individual reassignments stay as they are.
+pub(super) async fn rename_area(
+    State(state): State<AdminState>,
+    Path((layout_id, area_id)): Path<(i64, i64)>,
+    Json(body): Json<AreaName>,
+) -> Result<Json<AreaView>, ApiError> {
+    let name = clean_name(&body.name)?;
+    let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
+    if !store.rename_area(layout_id, area_id, &name)? {
+        return Err(ApiError::NotFound);
+    }
+    let area = store
+        .areas(layout_id)?
+        .into_iter()
+        .find(|a| a.id == area_id)
+        .ok_or(ApiError::NotFound)?;
+    Ok(Json(area_view(&store, area)?))
+}
+
 pub(super) async fn delete_area(
     State(state): State<AdminState>,
     Path((layout_id, area_id)): Path<(i64, i64)>,
@@ -237,6 +261,20 @@ pub(super) async fn delete_area(
 pub(super) struct Assignment {
     /// `null` leaves the piece without an area.
     area_id: Option<i64>,
+}
+
+/// Assigns all pieces of a street to the chosen area.
+pub(super) async fn assign_street(
+    State(state): State<AdminState>,
+    Path((layout_id, way)): Path<(i64, i64)>,
+    Json(assignment): Json<Assignment>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
+    match store.set_street_area(layout_id, way, assignment.area_id)? {
+        AssignOutcome::Assigned => Ok(StatusCode::NO_CONTENT),
+        AssignOutcome::PieceNotFound => Err(ApiError::NotFound),
+        AssignOutcome::AreaNotInLayout => Err(ApiError::BadRequest),
+    }
 }
 
 /// Assigns a single piece (e.g. a border piece) to the chosen area.

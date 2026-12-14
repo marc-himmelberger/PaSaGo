@@ -299,6 +299,44 @@ async fn closing_needs_the_password_a_known_collection_and_a_real_day() {
 }
 
 #[tokio::test]
+async fn a_closing_day_that_has_already_ended_is_refused_with_a_message() {
+    let (env, c, _) = env().await;
+    let id = c["id"].as_i64().unwrap();
+    // The clock stands at noon of DAY: the end of DAY is still ahead, the day before is over.
+    let uri = format!("/collections/{id}/closing");
+    let (status, _) = env
+        .admin("PUT", &uri, Some(json!({"until_day": DAY})))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let res = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("/api/admin{uri}"))
+                .header("authorization", format!("Bearer {PASSWORD}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"until_day": "2027-05-07"}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::BAD_REQUEST);
+    let text = String::from_utf8(
+        axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(text.contains("already over"), "{text}");
+    // The collection is unchanged: it still closes at the end of DAY.
+    let (_, v) = env.admin("GET", "/collections", None).await;
+    assert_eq!(v[0]["closes_at"], end_of_day(DAY).unwrap());
+}
+
+#[tokio::test]
 async fn the_shared_guard_refuses_changes_to_a_closed_collection() {
     let (env, _, _) = env().await;
     {

@@ -223,6 +223,13 @@ pub(super) async fn set_closing(
         None => None,
     };
     let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
+    // A closing time that has passed would close the collection on the spot (a reopen to a
+    // day that is over, for instance): say so instead. "Close now" has its own route.
+    if at.is_some_and(|at| at <= store.now()) {
+        return Err(ApiError::Rejected(
+            "that day is already over; choose a later day",
+        ));
+    }
     if !store.set_closes_at(id, at)? {
         return Err(ApiError::NotFound);
     }

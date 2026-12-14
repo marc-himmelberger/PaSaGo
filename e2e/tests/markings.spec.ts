@@ -39,15 +39,16 @@ test("the admin splits a border street into halves and marks streets as excluded
   await map.click({ position: await pointOn(map, 8.0, 47.00045) });
   await expect(page.getByTestId("selected-piece")).toContainText("Hauptstrasse");
   await page.getByTestId("marking-choice").selectOption({ label: "nicht befahrbar" });
-  await page.getByRole("button", { name: "Ganze Strasse markieren" }).click();
+  await page.getByTestId("whole-street").click();
+  await page.getByRole("button", { name: "Ganze Strasse ausschliessen" }).click();
   await expect(map).toHaveAttribute("data-excluded", "10");
   await expect(page.getByTestId("piece-excluded")).toBeVisible();
   await expect.poll(() => metres(0)).toBeLessThan(northWithHalves);
   expect(await metres(1)).toBeGreaterThan(southBefore);
 
   // Removing the marking brings the street back into the count.
-  await page.getByTestId("marking-choice").selectOption({ label: "keine" });
-  await page.getByRole("button", { name: "Ganze Strasse markieren" }).click();
+  await page.getByTestId("marking-choice").selectOption({ label: "kein Ausschluss" });
+  await page.getByRole("button", { name: "Ausschluss aufheben" }).click();
   await expect(map).toHaveAttribute("data-excluded", "0");
   await expect.poll(() => metres(0)).toBe(northWithHalves);
 });

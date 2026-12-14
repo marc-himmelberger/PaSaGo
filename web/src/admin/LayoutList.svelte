@@ -2,22 +2,12 @@
   // The area layouts of one municipality (PRD FR-6a, FR-10, FR-10a): create, rename, delete, export,
   // import, and open the editor. Deleting a layout is allowed and leaves existing collections alone.
   import { onMount } from "svelte";
+  import ChangeReview from "./ChangeReview.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import { go, paths } from "./route.svelte";
   import { toast } from "./toast.svelte";
   import type { Api } from "./session.svelte";
-  import type { Layout } from "./types";
-
-  type ChangedPiece = {
-    way: number;
-    index: number;
-    street: string | null;
-    length_m: number | null;
-    areas: string[];
-    marking: string | null;
-  };
-  type Review = { from_version: number; to_version: number; changed: ChangedPiece[] };
-
+  import type { Layout, Review } from "./types";
   let {
     municipalityId,
     api,
@@ -32,12 +22,6 @@
     onchange?: (count: number) => void;
   } = $props();
 
-  const MARKINGS: Record<string, string> = {
-    no_entrances: "keine Hauseingänge",
-    not_relevant: "nicht relevant",
-    not_drivable: "nicht befahrbar",
-  };
-
   let review = $state<(Review & { name: string }) | null>(null);
   let layouts = $state<Layout[]>([]);
   let newName = $state("");
@@ -49,7 +33,8 @@
   async function refresh() {
     const res = await api("GET", `/municipalities/${municipalityId}/layouts`);
     if (res.ok) {
-      layouts = await res.json();
+      const list: Layout[] = await res.json();
+      layouts = list.sort((a, b) => a.name.localeCompare(b.name, "de-CH", { numeric: true, sensitivity: "base" }));
       onchange?.(layouts.length);
     }
   }
@@ -117,7 +102,7 @@
       return (message =
         "Import fehlgeschlagen: Die Datei passt nicht zu dieser Gemeinde und ihren Strassendaten. Prüfe, ob du die richtige Datei gewählt hast.");
     }
-    const imported: Layout & { review: Review } = await res.json();
+    const imported: Layout & { review: Omit<Review, "name"> } = await res.json();
     message = "Gebietsaufteilung importiert";
     if (imported.review.changed.length > 0) review = { name: imported.name, ...imported.review };
     await refresh();
@@ -191,26 +176,7 @@
   {/if}
 
   {#if review}
-    <section class="notice warn stack" style="margin-top: 16px" data-testid="review">
-      <h3>
-        Geänderte Stücke prüfen: «{review.name}» (Strassendaten-Version {review.from_version} auf {review.to_version})
-      </h3>
-      <p>
-        Diese Stücke gibt es in der neuen Strassendaten-Version nicht mehr in gleicher Form. Sie sind in der neuen
-        Gebietsaufteilung nicht zugeteilt und müssen im Editor neu zugeteilt werden.
-      </p>
-      <ul>
-        {#each review.changed as piece (`${piece.way}/${piece.index}`)}
-          <li data-testid="changed-piece">
-            {piece.street ?? "Strasse ohne Namen"}{piece.length_m === null ? "" : `, ${Math.round(piece.length_m)} m`}
-            (Stück {piece.way}/{piece.index}){piece.areas.length ? `, Gebiet ${piece.areas.join(" / ")}` : ""}{piece.marking
-              ? `, Markierung ${MARKINGS[piece.marking] ?? piece.marking}`
-              : ""}
-          </li>
-        {/each}
-      </ul>
-      <div><button type="button" class="btn" onclick={() => (review = null)}>Prüfung abschliessen</button></div>
-    </section>
+    <ChangeReview {review} ondismiss={() => (review = null)} />
   {/if}
 </div>
 

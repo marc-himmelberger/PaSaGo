@@ -9,6 +9,18 @@ export type Layout = {
   areas: { id: number; name: string; piece_count: number }[];
 };
 
+/** A piece of a layout export without counterpart on newer street data (glossary: Changed Piece). */
+export type ChangedPiece = {
+  way: number;
+  index: number;
+  street: string | null;
+  length_m: number | null;
+  areas: string[];
+  marking: string | null;
+  geometry: [number, number][];
+};
+export type Review = { name: string; from_version: number; to_version: number; changed: ChangedPiece[] };
+
 export type Collection = {
   id: number;
   municipality_id: number;

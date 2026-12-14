@@ -340,3 +340,83 @@ async fn areas_can_be_redrawn_and_deleted_and_bad_polygons_are_rejected() {
     assert_eq!(assigned(&detail, area), 0);
     assert_eq!(detail["areas"], json!([]));
 }
+
+#[tokio::test]
+async fn renaming_an_area_keeps_individual_reassignments() {
+    let api = api().await;
+    let layout = create_layout(&api, "A").await;
+    let a = create_area(&api, layout, "Nord", west()).await["id"]
+        .as_i64()
+        .unwrap();
+    let b = create_area(&api, layout, "Süd", east()).await["id"]
+        .as_i64()
+        .unwrap();
+    api.call(
+        "PUT",
+        &format!("/layouts/{layout}/pieces/1002/0/area"),
+        Some(json!({"area_id": b})),
+    )
+    .await;
+    let (status, renamed) = api
+        .call(
+            "PATCH",
+            &format!("/layouts/{layout}/areas/{a}"),
+            Some(json!({"name": " Westen "})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(renamed["name"], "Westen");
+    let (_, detail) = api.call("GET", &format!("/layouts/{layout}"), None).await;
+    assert_eq!(assigned(&detail, a), 10);
+    assert_eq!(assigned(&detail, b), 14);
+    let (status, _) = api
+        .call(
+            "PATCH",
+            &format!("/layouts/{layout}/areas/{a}"),
+            Some(json!({"name": " "})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_whole_street_can_be_assigned_at_once() {
+    let api = api().await;
+    let layout = create_layout(&api, "A").await;
+    let a = create_area(&api, layout, "Nord", west()).await["id"]
+        .as_i64()
+        .unwrap();
+    let b = create_area(&api, layout, "Süd", east()).await["id"]
+        .as_i64()
+        .unwrap();
+    // Hauptstrasse (way 1001, 10 pieces) lies in the west area.
+    let uri = format!("/layouts/{layout}/streets/1001/area");
+    let (status, _) = api.call("PUT", &uri, Some(json!({"area_id": b}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, detail) = api.call("GET", &format!("/layouts/{layout}"), None).await;
+    assert_eq!(assigned(&detail, a), 1);
+    assert_eq!(assigned(&detail, b), 23);
+    let (status, _) = api.call("PUT", &uri, Some(json!({"area_id": null}))).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (_, detail) = api.call("GET", &format!("/layouts/{layout}"), None).await;
+    assert_eq!(assigned(&detail, b), 13);
+
+    let other = create_layout(&api, "B").await;
+    let foreign = create_area(&api, other, "X", west()).await["id"]
+        .as_i64()
+        .unwrap();
+    let (status, _) = api
+        .call("PUT", &uri, Some(json!({"area_id": foreign})))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (_, detail) = api.call("GET", &format!("/layouts/{layout}"), None).await;
+    assert_eq!(assigned(&detail, b), 13);
+    let (status, _) = api
+        .call(
+            "PUT",
+            &format!("/layouts/{layout}/streets/9999/area"),
+            Some(json!({"area_id": a})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

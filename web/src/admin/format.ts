@@ -22,6 +22,14 @@ export function dateTime(unixSeconds: number): string {
   return `${date}, ${time} Uhr`;
 }
 
+/** Unix seconds as "20.12.2026, 14:03:27" (with seconds, for the Action Log). */
+export function dateTimeSeconds(unixSeconds: number): string {
+  const d = new Date(unixSeconds * 1000);
+  const date = d.toLocaleDateString("de-CH", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: ZONE });
+  const time = d.toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: ZONE });
+  return `${date}, ${time}`;
+}
+
 /** 1250.4 as "1’250 m". */
 export function metres(m: number): string {
   return `${Math.round(m).toLocaleString("de-CH")} m`;
