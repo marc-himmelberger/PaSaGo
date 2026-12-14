@@ -241,6 +241,7 @@
   @media (min-width: 700px) {
     .dock {
       right: auto;
+      left: env(safe-area-inset-left, 0px);
       width: var(--zone-w);
     }
   }
@@ -308,5 +309,41 @@
     line-height: 1.2;
     padding: 0 6px;
     text-align: center;
+  }
+  /* A landscape phone has little height: the two modes sit side by side and Start is 60 px high. */
+  @media (max-height: 480px) {
+    .modes {
+      width: auto;
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+    }
+    .mode {
+      flex: none;
+      padding: 0 10px;
+      font-size: 0.9375rem;
+    }
+    .toggle {
+      min-height: 60px;
+    }
+    .toggle {
+      gap: 0;
+    }
+    .label {
+      font-size: 1.25rem;
+      line-height: 1;
+    }
+    .sub {
+      font-size: 0.6875rem;
+      line-height: 1.1;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .toggle:not(.running) .sub {
+      display: none;
+    }
   }
 </style>

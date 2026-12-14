@@ -117,22 +117,21 @@
         <button type="button" class="danger" onclick={() => run({ type: "leave_vehicle" })}>Verlassen</button>
       {/if}
     </div>
-  {:else if !closed}
+  {:else if !closed && !creating}
     <div class="next" data-testid="next-step-vehicle" style="order: 1">
       <p class="step">{steps > 1 ? "Schritt 1 von 2" : "Nächster Schritt"}</p>
       <h3>Bist du mit einem Fahrzeug unterwegs?</h3>
       <p class="muted">Lege dein Fahrzeug an oder tritt einem bei. Ohne Fahrzeug bist du am Sammelplatz.</p>
-      {#if !creating}
-        <button type="button" class="primary big" data-testid="new-vehicle" disabled={full} onclick={startCreating}>
-          Fahrzeug anlegen
-        </button>
-        {#if full}<p class="muted small">Alle 8 Fahrzeuge sind vergeben. Tritt einem bei.</p>{/if}
-      {/if}
+      <button type="button" class="primary big" data-testid="new-vehicle" disabled={full} onclick={startCreating}>
+        Fahrzeug anlegen
+      </button>
+      {#if full}<p class="muted small">Alle 8 Fahrzeuge sind vergeben. Tritt einem bei.</p>{/if}
     </div>
   {/if}
 
   {#if creating}
     <form class="create" onsubmit={create} style="order: 2">
+      <h3>Neues Fahrzeug</h3>
       <label class="field">
         <span>Teamname</span>
         <input bind:value={teamName} data-testid="team-name" maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="z. B. Rote Raben" />

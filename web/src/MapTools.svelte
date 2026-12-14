@@ -49,7 +49,7 @@
 <style>
   .tools {
     position: fixed;
-    z-index: 12;
+    z-index: 16;
     right: calc(8px + env(safe-area-inset-right, 0px));
     bottom: calc(var(--dock-h) + var(--lift) + 12px);
     display: flex;

@@ -32,7 +32,7 @@
 @media (max-height: 480px) {
   .pa {
     --hud-h: calc(52px + env(safe-area-inset-top, 0px));
-    --dock-h: calc(108px + env(safe-area-inset-bottom, 0px));
+    --dock-h: calc(76px + env(safe-area-inset-bottom, 0px));
   }
 }
 /* A closed collection has nothing to start: the bar shrinks to one line. */

@@ -9,7 +9,7 @@
   }
 </script>
 
-<div class="slot" aria-live="polite" aria-atomic="true" data-testid="toast-region">
+<div class="slot" class:wide={toast.current?.error} aria-live="polite" aria-atomic="true" data-testid="toast-region">
   {#if toast.current}
     {#key toast.current.key}
       <div
@@ -41,10 +41,13 @@
     justify-content: center;
     pointer-events: none;
   }
+  .slot.wide {
+    right: 8px;
+  }
   @media (min-width: 700px) {
     .slot {
       right: 72px;
-      left: calc(var(--zone-w) + 8px);
+      left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       bottom: calc(16px + env(safe-area-inset-bottom, 0px));
       justify-content: flex-start;
     }

@@ -187,7 +187,7 @@ export function collectionPieceLayers(): LayerSpecification[] {
     id: HIT_LAYER,
     type: "line",
     source: "pieces",
-    paint: { "line-color": "#000", "line-opacity": 0.01, "line-width": HIT_WIDTH_PX },
+    paint: { "line-color": "#000", "line-opacity": 0, "line-width": HIT_WIDTH_PX },
   };
   return [...casings, ...fills, ...cores, selected, hit] as LayerSpecification[];
 }

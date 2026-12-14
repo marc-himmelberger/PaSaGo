@@ -81,11 +81,11 @@ _Avoid_: Depot, base, drop-off
 ### People and vehicles
 
 **Participant** (Teilnehmer):
-Anyone who joined a collection via its link, identified by a nickname per browser session.
+Anyone who joined a collection via its link, identified by a nickname per browser (the page keeps the session per collection on the device).
 _Avoid_: User, member, volunteer
 
 **Nickname** (Spitzname):
-The name a participant chooses when joining; the only personal information stored. It is unique within a collection and tied to the browser session.
+The name a participant chooses when joining; the only personal information stored. It is unique within a collection and tied to the browser (per collection, kept on the device).
 _Avoid_: Username, account name, real name
 
 **Join Link** (Beitrittslink):
@@ -153,7 +153,7 @@ What a participant did with one tap, drag or run, as one entry in the History an
 _Avoid_: Step, edit, change (a change is what happens to one piece)
 
 **History** (Verlauf):
-A participant's own actions in this browser session, newest first. Each entry can be opened and undone until the collection closes; afterwards the History is read-only.
+A participant's own actions in this browser, newest first, in the Overflow Menu. Each entry can be opened and undone until the collection closes; afterwards the History is read-only.
 _Avoid_: Journal, recent actions, undo list
 
 **Undo** (Rückgängig machen):
@@ -202,7 +202,7 @@ All areas ordered by completion (the Collected plus Controlled share of an area'
 _Avoid_: Leaderboard, scoreboard, highscore
 
 **Overflow Menu** (Menü):
-The menu behind the "⋮" button that holds features that must not clutter the main screen (ranking, later history).
+The menu behind the "⋮" button that holds features that must not clutter the main screen (history, ranking, about the map).
 _Avoid_: Hamburger menu, burger menu, settings menu
 
 ### Driving

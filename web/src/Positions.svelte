@@ -23,6 +23,7 @@
     onFix,
     sharing = $bindable(false),
     ownVehicleId,
+    closed = false,
   }: {
     token: string;
     session: () => string;
@@ -35,6 +36,8 @@
     sharing?: boolean;
     /** The vehicle of this participant: its marker gets a thick outline. */
     ownVehicleId?: string;
+    /** A closed collection takes no more positions: the switch is not offered. */
+    closed?: boolean;
   } = $props();
 
   const POLL_MS = 3000;
@@ -197,11 +200,13 @@
 
 <section class="positions" data-testid="positions">
   <h3>Position</h3>
-  {#if sharing}
+  {#if closed}
+    <p class="muted">Die Sammlung ist geschlossen. Es werden keine Positionen mehr geteilt.</p>
+  {:else if sharing}
     <p class="on" role="status"><span class="dot"></span> Deine Position wird geteilt.</p>
     <button type="button" data-testid="stop-sharing" onclick={stop}>Position nicht mehr teilen</button>
   {:else}
-    <p class="muted">Teile die Position deines Fahrzeugs, damit alle sehen, wo ihr seid. Sie ist dann für alle Teilnehmer sichtbar.</p>
+    <p class="muted">Teile die Position deines Fahrzeugs. Sie ist für alle Teilnehmer sichtbar.</p>
     <button type="button" class="primary" data-testid="share-position" onclick={start}>Position teilen</button>
   {/if}
   <p class="error-text" role="alert" data-testid="position-message">{message}</p>

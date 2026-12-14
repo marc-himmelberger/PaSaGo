@@ -110,6 +110,7 @@
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let syncState = $state<SyncState>("online");
   let hintShown = $state(false);
+  let hintTimedOut = $state(false);
 
   // The sheet: which page and how far it is open. It opens by itself while a next step is open.
   type Tab = "vehicle" | "areas" | "tools";
@@ -135,8 +136,8 @@
   const nextStep = $derived<Tab | null>(
     !view || view.closed ? null : !myVehicle ? "vehicle" : view.areas.length > 0 && myClaim === undefined ? "areas" : null,
   );
-  // Map buttons, toasts and the selection bar sit above the sheet but never above the top bar.
-  const lift = $derived(wide ? 0 : Math.max(0, Math.min(sheetPx, zoneHeight - 72)));
+  // Map buttons, toasts and the selection bar sit above the sheet; over a full sheet the toast sits on its bottom edge.
+  const lift = $derived(wide || snap === "full" ? 0 : Math.max(0, Math.min(sheetPx, zoneHeight - 72)));
   const toolsHidden = $derived(!wide && snap !== "peek");
 
   async function loadView(): Promise<boolean> {
@@ -168,9 +169,7 @@
       if (res.status === 403) return (error = "Diese Sammlung ist geschlossen. Beitreten ist nicht mehr möglich.");
       if (res.status === 409) {
         return (error =
-          "Dieser Spitzname ist schon vergeben. Wähle einen anderen, z. B. «" +
-          (nickname.trim() || "Anna") +
-          " K.». Bist du das selbst? Dann öffne den Beitrittslink in dem Browser, in dem du beigetreten bist.");
+          "Dieser Spitzname ist schon vergeben. Wähle einen anderen, z. B. «Anna K.». Bist du das selbst? Öffne den Beitrittslink im Browser, mit dem du beigetreten bist.");
       }
       if (!res.ok) return (error = "Gib einen Spitznamen mit 1 bis 40 Zeichen ein.");
       writeSession((await res.json()).session);
@@ -392,6 +391,13 @@
     }
   });
 
+  // The tap hint is a nudge, not a fixture: it goes away by itself.
+  $effect(() => {
+    if (!mapReady) return;
+    const timer = setTimeout(() => (hintTimedOut = true), 12_000);
+    return () => clearTimeout(timer);
+  });
+
   // Progress is there from the start, also while the log is still empty (it only reports when it grows).
   $effect(() => {
     if (view) void loadProgress();
@@ -459,7 +465,7 @@
       {/if}
       {#if tool === "drag" && !view.closed}
         <p class="banner" role="status" data-testid="drag-banner">
-          <span>Ziehen: Fahre mit dem Finger einer Strasse entlang. Neben einer Strasse verschiebst du die Karte.</span>
+          <span>Ziehen: Fahre einer Strasse entlang. Daneben verschiebst du die Karte.</span>
           <button type="button" onclick={() => (tool = "tap")}>Beenden</button>
         </p>
       {/if}
@@ -469,9 +475,9 @@
           <button type="button" aria-label="Hinweis schliessen" onclick={() => (noticeDismissed = ownAreaNotice ?? "")}>✕</button>
         </p>
       {/if}
-      {#if !hintShown && !nextStep && snap === "peek" && !view.closed && tool === "tap" && ownAreaNotice === undefined}
+      {#if !hintShown && !hintTimedOut && !nextStep && snap === "peek" && !view.closed && tool === "tap" && ownAreaNotice === undefined}
         <p class="banner hint" role="status" data-testid="tap-hint">
-          <span>Tippe eine Strasse an, um sie als gesammelt zu markieren.</span>
+          <span>Tippe eine Strasse an, um sie zu markieren.</span>
           <button type="button" aria-label="Hinweis schliessen" onclick={marked}>✕</button>
         </p>
       {/if}
@@ -521,6 +527,7 @@
               {session}
               map={readyMap}
               ownVehicleId={myVehicle?.id}
+              closed={view?.closed}
               onFix={(fix) => run?.onFix(fix)}
             />
           {/snippet}
@@ -646,7 +653,7 @@
   }
   @media (min-width: 700px) {
     .banners {
-      left: calc(var(--zone-w) + 8px);
+      left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       max-width: 34rem;
     }
   }
@@ -700,7 +707,7 @@
     gap: 6px;
     border-width: 2px;
     border-color: #9aa7b2;
-    font-size: 0.9375rem;
+    font-size: 0.875rem;
     color: #14202b;
   }
   .tab .label {

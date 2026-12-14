@@ -8,6 +8,7 @@
   import type { Area } from "./types";
   import type { CollectionState, OperationLog, PieceTarget } from "./oplog";
   import { showToast } from "./toast.svelte";
+  import { portal } from "./portal";
   import { markedToast } from "./undo";
 
   let {
@@ -60,7 +61,7 @@
 {/if}
 
 {#if plan}
-  <div class="backdrop">
+  <div class="backdrop" use:portal>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-label="Gebiet als gesammelt markieren" data-testid="mark-area-dialog">
       {#if plan.targets.length === 0}
         <p class="lead" data-testid="mark-area-open">Im Gebiet «{area.name}» ist nichts mehr offen.</p>

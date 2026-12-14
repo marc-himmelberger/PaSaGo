@@ -413,7 +413,7 @@
   }
   @media (min-width: 700px) {
     .selection {
-      left: calc(var(--zone-w) + 8px);
+      left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
       right: auto;
       width: min(28rem, calc(100vw - var(--zone-w) - 88px));
       bottom: calc(16px + env(safe-area-inset-bottom, 0px));

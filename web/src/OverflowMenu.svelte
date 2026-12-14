@@ -4,6 +4,7 @@
   // entry: give `items` an `{id, label}` and render its content in the `content` snippet, which
   // gets the open entry's id. An entry opens as a page over the map.
   import type { Snippet } from "svelte";
+  import { portal } from "./portal";
 
   let {
     items,
@@ -40,8 +41,8 @@
 </button>
 
 {#if menuOpen}
-  <button type="button" class="scrim" aria-label="Menü schliessen" tabindex="-1" onclick={() => (menuOpen = false)}></button>
-  <ul class="entries" data-testid="overflow-menu" role="menu">
+  <button type="button" class="scrim" use:portal aria-label="Menü schliessen" tabindex="-1" onclick={() => (menuOpen = false)}></button>
+  <ul class="entries" data-testid="overflow-menu" role="menu" use:portal>
     {#each items as item (item.id)}
       <li role="none">
         <button type="button" role="menuitem" data-testid={`menu-${item.id}`} onclick={() => choose(item.id)}>{item.label}</button>
@@ -51,7 +52,7 @@
 {/if}
 
 {#if openId}
-  <section class="page" data-testid={`sheet-${openId}`}>
+  <section class="page" data-testid={`sheet-${openId}`} use:portal>
     <div class="top">
       <button type="button" class="close" data-testid="sheet-close" aria-label="Schliessen" onclick={() => (openId = null)}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /></svg>

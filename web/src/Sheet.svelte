@@ -124,7 +124,7 @@
     z-index: 10;
     top: var(--hud-h);
     bottom: var(--dock-h);
-    left: 0;
+    left: env(safe-area-inset-left, 0px);
     width: var(--zone-w);
     pointer-events: none;
   }
