@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex};
 use server::store::Store;
 use server::web::{AppDirs, app};
 
-/// `server import --relation <osm relation id> --name <name> [--db <file>] [--overpass <url>]`
+/// `server import --relation <osm relation id> --name <name> [--db <file>] [--overpass <url> | --file <overpass.json>]`
+///
+/// With `--file` the streets are read from a file in the Overpass JSON shape instead of the network.
 ///
 /// Platform Admin function: imports the current streets of a municipality as a
 /// new street data version. Run locally by the operator; the HTTP equivalent
@@ -16,6 +18,7 @@ fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut name = None;
     let mut db = "pasago.sqlite".to_owned();
     let mut endpoint = server::overpass::DEFAULT_ENDPOINT.to_owned();
+    let mut file: Option<String> = None;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let value = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -24,6 +27,7 @@ fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             "--name" => name = Some(value.clone()),
             "--db" => db.clone_from(value),
             "--overpass" => endpoint.clone_from(value),
+            "--file" => file = Some(value.clone()),
             other => return Err(format!("unknown option {other}").into()),
         }
     }
@@ -32,8 +36,11 @@ fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         name: name.ok_or("--name is required")?,
     };
     let mut store = server::store::Store::open(std::path::Path::new(&db))?;
-    let source = server::import::OverpassSource::new(endpoint);
-    let version = server::import::import_municipality(&mut store, &source, &municipality)?;
+    let source: Box<dyn server::import::StreetSource> = match file {
+        Some(path) => Box::new(server::import::FileSource::new(path)),
+        None => Box::new(server::import::OverpassSource::new(endpoint)),
+    };
+    let version = server::import::import_municipality(&mut store, &*source, &municipality)?;
     let pieces = store.pieces(version.id)?.len();
     println!(
         "{}: street data version {} with {pieces} pieces",
@@ -42,13 +49,20 @@ fn run_import(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The database file (`PASAGO_DB`); with the `demo` feature and `PASAGO_DEMO=1`
-/// instead an in-memory database with the fictional demo municipality.
+/// The database file (`PASAGO_DB`); with the `demo` feature and `PASAGO_DEMO=1` and no
+/// `PASAGO_DB` instead an in-memory database with the fictional demo municipality. In demo mode
+/// with `PASAGO_DB` the file is used (the local demo with real data, `scripts/demo-local.sh`);
+/// if it has no municipality yet, the fictional one is added.
 fn open_store() -> Result<Store, Box<dyn std::error::Error>> {
     #[cfg(feature = "demo")]
     if std::env::var("PASAGO_DEMO").is_ok_and(|v| v == "1") {
-        let mut store = Store::open_in_memory()?;
-        server::demo::seed(&mut store)?;
+        let mut store = match std::env::var("PASAGO_DB") {
+            Ok(db) => Store::open(std::path::Path::new(&db))?,
+            Err(_) => Store::open_in_memory()?,
+        };
+        if store.municipalities()?.is_empty() {
+            server::demo::seed(&mut store)?;
+        }
         return Ok(store);
     }
     let db = std::env::var("PASAGO_DB").unwrap_or_else(|_| "pasago.sqlite".to_owned());
@@ -84,7 +98,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Demo collections can only be created by a demo build that runs in demo mode (PRD FR-43).
     #[cfg(feature = "demo")]
     let app = if std::env::var("PASAGO_DEMO").is_ok_and(|v| v == "1") {
-        app.nest("/api", server::demo::router(store))
+        app.nest(
+            "/api",
+            server::demo::router(store, std::env::var("PASAGO_DEMO_MUNICIPALITY").ok()),
+        )
     } else {
         app
     };

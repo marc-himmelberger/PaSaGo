@@ -74,6 +74,28 @@ pub fn divide_into_pieces(streets: &[SourceStreet]) -> Vec<NewPiece> {
     pieces
 }
 
+/// Reads streets from a file in the Overpass JSON shape (`out geom`), for example streets cut
+/// from an OSM extract by `scripts/` (docs/street-import.md). The relation id is not used: the
+/// file already is the municipality.
+pub struct FileSource {
+    path: std::path::PathBuf,
+}
+
+impl FileSource {
+    #[must_use]
+    pub fn new(path: impl Into<std::path::PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+}
+
+impl StreetSource for FileSource {
+    fn fetch_streets(&self, _osm_relation_id: i64) -> Result<Vec<SourceStreet>, ImportError> {
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|e| ImportError::Fetch(format!("{}: {e}", self.path.display())))?;
+        Ok(overpass::parse_response(&text)?)
+    }
+}
+
 /// Reads streets from an Overpass API over HTTP.
 pub struct OverpassSource {
     endpoint: String,

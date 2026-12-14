@@ -8,6 +8,8 @@ Notes for working on and building on the street data import (PRD FR-1, FR-1a, FR
 cargo run -p server -- import --relation <OSM relation id> --name <municipality> [--db pasago.sqlite] [--overpass <url>]
 ```
 
+Instead of `--overpass` the streets can come from a file: `--file <streets.json>` (`server::import::FileSource`) reads the Overpass `out geom` JSON shape described below from disk and does not touch the network. `scripts/demo-local.sh` produces such a file from a Geofabrik extract (`scripts/osm_to_overpass_json.py`, the same `highway` classes and exclusions as the query; ways crossing the boundary are kept whole, as with the Overpass query) and so avoids Overpass completely; see docs/base-map.md. The file is the municipality, so `--relation` only labels it.
+
 Every run stores a new street data version (1, 2, 3, ...) of the municipality; existing versions are never changed. A failed or empty import stores nothing. The same import is available to the Platform Admin over HTTP, see `docs/admin-access.md`.
 
 ## Where things live

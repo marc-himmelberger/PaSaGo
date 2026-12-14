@@ -142,3 +142,24 @@ fn versions_survive_reopening_the_database_file() {
 fn a_response_that_is_not_overpass_json_is_an_error() {
     assert!(parse_response("<html>504 Gateway Time-out</html>").is_err());
 }
+
+#[test]
+fn a_file_with_overpass_json_is_a_street_source() {
+    // The local demo imports streets cut from an OSM extract, written in the Overpass shape.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("streets.json");
+    std::fs::write(&path, V1).unwrap();
+    let mut store = Store::open_in_memory().unwrap();
+    let source = server::import::FileSource::new(&path);
+    let version = import_municipality(&mut store, &source, &musterhausen()).unwrap();
+    assert_eq!(piece_count(&store, version.id, "Hauptstrasse"), 10);
+}
+
+#[test]
+fn a_missing_file_fails_the_import_without_a_version() {
+    let mut store = Store::open_in_memory().unwrap();
+    let source = server::import::FileSource::new("does-not-exist.json");
+    let err = import_municipality(&mut store, &source, &musterhausen()).unwrap_err();
+    assert!(matches!(err, ImportError::Fetch(_)), "{err}");
+    assert!(store.municipalities().unwrap().is_empty());
+}
