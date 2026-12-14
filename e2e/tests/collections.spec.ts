@@ -126,8 +126,8 @@ test("the map of the collection area survives losing the connection after joinin
 
   // The connection is lost; the map still loads tiles it has not shown before.
   await context.setOffline(true);
-  await map.dblclick({ position: { x: 300, y: 300 } });
-  await map.dblclick({ position: { x: 300, y: 300 } });
+  await map.dblclick({ position: { x: 800, y: 400 } });
+  await map.dblclick({ position: { x: 800, y: 400 } });
   await expect(map).toHaveAttribute("data-idle", /.+/);
   await expect(map).toHaveAttribute("data-map-errors", "0");
   await expect(map).toHaveAttribute("data-roads", /^[1-9]/);

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { openTab } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -28,7 +29,7 @@ test("vehicles claim areas, share them and switch claims, live (FR-14, FR-15)", 
     await page.goto(collection.join_path);
     await page.getByTestId("nickname").fill(nickname);
     await page.getByRole("button", { name: "Beitreten" }).click();
-    await expect(page.getByTestId("claims")).toBeVisible();
+    await expect(page.getByTestId("vehicles")).toBeVisible();
     return page;
   }
   async function newVehicle(page: Awaited<ReturnType<typeof window>>, team: string, icon: string) {
@@ -36,10 +37,14 @@ test("vehicles claim areas, share them and switch claims, live (FR-14, FR-15)", 
     await page.getByTestId("team-name").fill(team);
     await page.getByTestId(`icon-${icon}`).click();
     await page.getByRole("button", { name: "Anlegen" }).click();
-    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toBeVisible();
+    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
   }
   const area = (page: Awaited<ReturnType<typeof window>>, name: string) =>
     page.getByTestId("claim-area").filter({ hasText: name });
+  const claimArea = async (page: Awaited<ReturnType<typeof window>>, name: string) => {
+    await openTab(page, "areas");
+    await area(page, name).getByTestId("claim-button").click();
+  };
 
   const anna = await window("Anna");
   const ben = await window("Ben");
@@ -50,16 +55,16 @@ test("vehicles claim areas, share them and switch claims, live (FR-14, FR-15)", 
   await newVehicle(ben, "Blaue Igel", "hedgehog");
 
   // Anna claims Nord; Ben sees it.
-  await area(anna, "Nord").getByTestId("claim-button").click();
+  await claimArea(anna, "Nord");
   await expect(area(ben, "Nord").getByTestId("claimants")).toContainText("Rote Raben");
 
   // Ben claims the same area; both are shown.
-  await area(ben, "Nord").getByTestId("claim-button").click();
+  await claimArea(ben, "Nord");
   await expect(area(anna, "Nord").getByTestId("claimants")).toContainText("Rote Raben");
   await expect(area(anna, "Nord").getByTestId("claimants")).toContainText("Blaue Igel");
 
   // Anna claims Süd: the Nord claim is released.
-  await area(anna, "Süd").getByTestId("claim-button").click();
+  await claimArea(anna, "Süd");
   await expect(area(ben, "Süd").getByTestId("claimants")).toContainText("Rote Raben");
   await expect(area(ben, "Nord").getByTestId("claimants")).not.toContainText("Rote Raben");
   await expect(area(ben, "Nord").getByTestId("claimants")).toContainText("Blaue Igel");

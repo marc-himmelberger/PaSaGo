@@ -82,4 +82,41 @@ mod demo_build {
         let (status, _) = post(&router, "/api/demo/collections", r#"{"day":"nonsense"}"#).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
+
+    #[tokio::test]
+    async fn a_demo_collection_has_areas_with_streets_in_each() {
+        let router = demo_app();
+        let (_, created) = post(&router, "/api/demo/collections", "{}").await;
+        let token = created["token"].as_str().unwrap();
+        let (_, joined) = post(
+            &router,
+            &format!("/api/join/{token}"),
+            r#"{"nickname":"Anna"}"#,
+        )
+        .await;
+        let session = joined["session"].as_str().unwrap();
+        let get = |uri: String| {
+            let router = router.clone();
+            let session = session.to_owned();
+            async move {
+                let req = Request::builder()
+                    .uri(uri)
+                    .header("x-session", session)
+                    .body(Body::empty())
+                    .unwrap();
+                let res = router.oneshot(req).await.unwrap();
+                let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+                    .await
+                    .unwrap();
+                serde_json::from_slice::<Value>(&bytes).unwrap()
+            }
+        };
+        let view = get(format!("/api/collections/{token}")).await;
+        let areas = view["areas"].as_array().unwrap();
+        assert!((3..=4).contains(&areas.len()), "{} areas", areas.len());
+        let progress = get(format!("/api/collections/{token}/progress")).await;
+        for area in progress["areas"].as_array().unwrap() {
+            assert!(area["total_m"].as_f64().unwrap() > 0.0, "{area}");
+        }
+    }
 }

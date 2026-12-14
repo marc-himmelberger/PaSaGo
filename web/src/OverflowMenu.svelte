@@ -1,8 +1,10 @@
 <script lang="ts">
-  // Overflow menu of the participant page (PRD FR-20, FR-41 follow-ups). Features that must not
-  // clutter the main screen (ranking, later history) add an entry: give `items` an
-  // `{id, label}` and render its content in the `content` snippet, which gets the open entry's id.
+  // Overflow menu of the participant page (PRD FR-20, FR-41 follow-ups): the "⋮" button in the top
+  // bar. Features that must not clutter the main screen (History, ranking, about the map) add an
+  // entry: give `items` an `{id, label}` and render its content in the `content` snippet, which
+  // gets the open entry's id. An entry opens as a page over the map.
   import type { Snippet } from "svelte";
+  import { portal } from "./portal";
 
   let {
     items,
@@ -16,33 +18,128 @@
     openId = id;
     menuOpen = false;
   }
+  function keydown(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      menuOpen = false;
+      openId = null;
+    }
+  }
 </script>
 
-<div class="overflow">
-  <button type="button" class="toggle" data-testid="overflow-menu-button" aria-label="Menü" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>⋮</button>
-  {#if menuOpen}
-    <ul class="entries" data-testid="overflow-menu" role="menu">
-      {#each items as item (item.id)}
-        <li role="none">
-          <button type="button" role="menuitem" data-testid={`menu-${item.id}`} onclick={() => choose(item.id)}>{item.label}</button>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</div>
+<svelte:window onkeydown={keydown} />
+
+<button
+  type="button"
+  class="toggle"
+  data-testid="overflow-menu-button"
+  aria-label="Menü"
+  aria-haspopup="menu"
+  aria-expanded={menuOpen}
+  onclick={() => (menuOpen = !menuOpen)}
+>
+  <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="5" r="2.4" /><circle cx="12" cy="12" r="2.4" /><circle cx="12" cy="19" r="2.4" /></svg>
+</button>
+
+{#if menuOpen}
+  <button type="button" class="scrim" use:portal aria-label="Menü schliessen" tabindex="-1" onclick={() => (menuOpen = false)}></button>
+  <ul class="entries" data-testid="overflow-menu" role="menu" use:portal>
+    {#each items as item (item.id)}
+      <li role="none">
+        <button type="button" role="menuitem" data-testid={`menu-${item.id}`} onclick={() => choose(item.id)}>{item.label}</button>
+      </li>
+    {/each}
+  </ul>
+{/if}
 
 {#if openId}
-  <section class="sheet" data-testid={`sheet-${openId}`}>
-    <button type="button" class="close" data-testid="sheet-close" aria-label="Schliessen" onclick={() => (openId = null)}>×</button>
-    {@render content(openId)}
+  <section class="page" data-testid={`sheet-${openId}`} use:portal>
+    <div class="top">
+      <button type="button" class="close" data-testid="sheet-close" aria-label="Schliessen" onclick={() => (openId = null)}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /></svg>
+        <span>Schliessen</span>
+      </button>
+    </div>
+    <div class="body">
+      {@render content(openId)}
+    </div>
   </section>
 {/if}
 
 <style>
-  .overflow { position: fixed; left: 0.5rem; bottom: 2.5rem; z-index: 3; font-family: system-ui, sans-serif; }
-  .toggle { font-size: 1.4rem; line-height: 1; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 1px solid #888; background: white; }
-  .entries { position: absolute; bottom: 3rem; left: 0; list-style: none; margin: 0; padding: 0.2rem; background: white; border-radius: 4px; box-shadow: 0 1px 6px #0004; min-width: 10rem; }
-  .entries button { display: block; width: 100%; text-align: left; font-size: 1rem; padding: 0.5rem 0.7rem; border: 0; background: none; }
-  .sheet { position: fixed; left: 0.5rem; bottom: 6rem; z-index: 3; background: white; padding: 0.6rem 0.9rem; border-radius: 4px; box-shadow: 0 1px 6px #0004; font-family: system-ui, sans-serif; width: min(22rem, calc(100vw - 1rem)); max-height: 60vh; overflow-y: auto; }
-  .close { position: absolute; top: 0.2rem; right: 0.4rem; border: 0; background: none; font-size: 1.4rem; }
+  .toggle {
+    padding: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+    fill: #14202b;
+    border-color: #14202b;
+    color: #14202b;
+  }
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    min-height: 0;
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(10, 20, 30, 0.25);
+  }
+  .entries {
+    position: fixed;
+    z-index: 41;
+    top: calc(var(--hud-h) - 6px);
+    right: 8px;
+    list-style: none;
+    margin: 0;
+    padding: 6px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+    min-width: 14rem;
+  }
+  .entries button {
+    width: 100%;
+    justify-content: flex-start;
+    min-height: 52px;
+    border-color: transparent;
+    font-size: 1.0625rem;
+    color: #14202b;
+  }
+  .page {
+    position: fixed;
+    z-index: 50;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (min-width: 700px) {
+    .page {
+      left: auto;
+      width: min(30rem, 100vw);
+      box-shadow: -4px 0 18px rgba(0, 0, 0, 0.35);
+    }
+  }
+  .top {
+    flex: none;
+    display: flex;
+    padding: 8px;
+    border-bottom: 2px solid #e1e7ec;
+  }
+  .close {
+    min-height: 52px;
+    padding: 0 16px 0 10px;
+    border-color: transparent;
+    color: #14202b;
+  }
+  .body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 14px 24px;
+  }
 </style>

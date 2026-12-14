@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { sharePosition, stopSharing } from "../helpers";
 
 // PRD FR-21, FR-23: Start/Stop and live marking by a simulated vehicle, played through the
 // script interface (demo flavour of the page, see playwright.config.ts).
@@ -59,7 +60,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
     await page.getByTestId("team-name").fill(team);
     await page.getByTestId("icon-owl").click();
     await page.getByRole("button", { name: "Anlegen" }).click();
-    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toBeVisible();
+    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
   }
   if (claim) {
     const area = page.getByTestId("claim-area").filter({ hasText: claim });
@@ -75,7 +76,7 @@ type Piece = { way: number; index: number; status: string; status_right: string 
 async function pieces(page: Page, token: string, way: number): Promise<Piece[]> {
   return page.evaluate(
     async ([t, w]) => {
-      const session = sessionStorage.getItem(`pasago-session-${t}`) ?? "";
+      const session = localStorage.getItem(`pasago-session-${t}`) ?? "";
       const res = await fetch(`/api/collections/${t}/pieces`, { headers: { "X-Session": session } });
       const all: { properties: Piece }[] = (await res.json()).features;
       return all.map((f) => f.properties).filter((p) => p.way === w).sort((a, b) => a.index - b.index);
@@ -94,7 +95,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
   const anna = await joined(browser, c.joinPath, "Anna", "?simulator=7&noise=3&manual=1", "Raben", "Sued");
   const ben = await joined(browser, c.joinPath, "Ben", "");
 
-  await anna.getByTestId("share-position").click();
+  await sharePosition(anna);
   await expect(anna.getByTestId("run-start")).toBeVisible();
   // Large button (FR-21): easy to hit while driving.
   const box = (await anna.getByTestId("run-start").boundingBox())!;
@@ -128,7 +129,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
     .poll(
       async () =>
         ben.evaluate(async (t) => {
-          const session = sessionStorage.getItem(`pasago-session-${t}`) ?? "";
+          const session = localStorage.getItem(`pasago-session-${t}`) ?? "";
           const res = await fetch(`/api/collections/${t}/positions`, { headers: { "X-Session": session } });
           return (await res.json()).vehicles[0]?.position?.lat ?? 0;
         }, c.token),
@@ -160,7 +161,7 @@ for (const [claim, left, right] of [
     // Starts at the south end of Kurzgasse (18 m, one border piece) and drives north.
     const flags = "?simulator=3&noise=0&manual=1&start=8.0003953,47.0";
     const page = await joined(browser, c.joinPath, "Carla", flags, "Frosch", claim);
-    await page.getByTestId("share-position").click();
+    await sharePosition(page);
     await page.getByTestId("run-start").click();
     await expect(page.getByTestId("run-stop")).toBeVisible();
     await page.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 5 }]));
@@ -205,7 +206,7 @@ test("the wake lock is held while the position is shared and released afterwards
   await page.getByTestId("team-name").fill("Wach");
   await page.getByTestId("icon-owl").click();
   await page.getByRole("button", { name: "Anlegen" }).click();
-  await expect(page.getByTestId("vehicle").filter({ hasText: "Wach" })).toBeVisible();
+  await expect(page.getByTestId("vehicle").filter({ hasText: "Wach" })).toHaveCount(1);
 
   const counts = () => page.evaluate(() => (window as unknown as { wakeLockCounts: { requested: number; released: number } }).wakeLockCounts);
   expect((await counts()).requested).toBe(0);
@@ -214,6 +215,6 @@ test("the wake lock is held while the position is shared and released afterwards
   await page.getByTestId("run-stop").click();
   await page.waitForTimeout(500);
   expect((await counts()).released).toBe(0);
-  await page.getByTestId("stop-sharing").click();
+  await stopSharing(page);
   await expect.poll(async () => (await counts()).released).toBe(1);
 });

@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
+import { sharePosition } from "../helpers";
 
 // PRD FR-22, FR-27, FR-28: control mode, played through the script interface by simulated
 // vehicles (demo flavour of the page, see playwright.config.ts).
@@ -59,7 +60,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
     await page.getByTestId("team-name").fill(team);
     await page.getByTestId(`icon-${icon}`).click();
     await page.getByRole("button", { name: "Anlegen" }).click();
-    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toBeVisible();
+    await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
   }
   if (claim) {
     const area = page.getByTestId("claim-area").filter({ hasText: claim });
@@ -75,7 +76,7 @@ type Piece = { way: number; index: number; status: string; status_right: string 
 async function pieces(page: Page, token: string, way: number): Promise<Piece[]> {
   return page.evaluate(
     async ([t, w]) => {
-      const session = sessionStorage.getItem(`pasago-session-${t}`) ?? "";
+      const session = localStorage.getItem(`pasago-session-${t}`) ?? "";
       const res = await fetch(`/api/collections/${t}/pieces`, { headers: { "X-Session": session } });
       const all: { properties: Piece }[] = (await res.json()).features;
       return all.map((f) => f.properties).filter((p) => p.way === w).sort((a, b) => a.index - b.index);
@@ -96,7 +97,7 @@ test("a control run turns Collected pieces into Controlled and leaves Open ones,
   const flags = "?simulator=7&noise=0&manual=1";
   const anna = await joined(browser, c.joinPath, "Anna", flags, "Raben", "Nord", "owl");
   const ben = await joined(browser, c.joinPath, "Ben", flags, "Frosch", "Nord", "frog");
-  for (const page of [anna, ben]) await page.getByTestId("share-position").click();
+  for (const page of [anna, ben]) await sharePosition(page);
 
   // Anna drives 50 m, then collects the next 40 m of Hauptstrasse; the rest stays open.
   await expect(anna.getByTestId("run-mode-collect")).toHaveAttribute("aria-pressed", "true");

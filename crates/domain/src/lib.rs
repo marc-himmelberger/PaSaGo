@@ -359,6 +359,24 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// The Collected plus Controlled share of the relevant length in whole percent (what the
+    /// progress bar says). Never 0 while something is done and never 100 while something is
+    /// open, so a nearly empty or nearly finished area is not shown as empty or finished.
+    #[must_use]
+    pub fn done_percent(&self) -> u32 {
+        let total = self.total_m();
+        let done = self.controlled_m + self.collected_m;
+        if total <= 0.0 || done <= 0.0 {
+            return 0;
+        }
+        if self.open_m <= 0.0 {
+            return 100;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let whole = (done / total * 100.0).round() as u32;
+        whole.clamp(1, 99)
+    }
+
     /// Total relevant length; Excluded length is not part of it.
     #[must_use]
     pub fn total_m(&self) -> f64 {
@@ -530,6 +548,24 @@ pub fn match_pieces(old: &[PieceShape], new: &[PieceShape]) -> Vec<Option<PieceM
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn done_percent_counts_collected_and_controlled_and_never_rounds_to_the_extremes() {
+        let p = |controlled_m, collected_m, open_m| {
+            super::Progress {
+                controlled_m,
+                collected_m,
+                open_m,
+            }
+            .done_percent()
+        };
+        assert_eq!(p(0.0, 0.0, 0.0), 0);
+        assert_eq!(p(0.0, 0.0, 120.0), 0);
+        assert_eq!(p(20.0, 30.0, 50.0), 50);
+        assert_eq!(p(0.0, 1.0, 999.0), 1);
+        assert_eq!(p(0.0, 999.0, 1.0), 99);
+        assert_eq!(p(10.0, 90.0, 0.0), 100);
+    }
+
     use super::*;
 
     fn shape(name: Option<&str>, points: &[(f64, f64)]) -> PieceShape {
