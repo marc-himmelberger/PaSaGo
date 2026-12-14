@@ -133,7 +133,7 @@ mod demo_build {
         let (created, view) = municipality_of_new_collection(&local_app(true, None)).await;
         assert_eq!(view["municipality"], "Musterhausen");
         assert!(created["simulator_start"].is_null());
-        assert_eq!(view["areas"].as_array().unwrap().len(), 0);
+        assert_eq!(view["areas"].as_array().unwrap().len(), 3);
         let (_, view) = municipality_of_new_collection(&local_app(false, None)).await;
         assert_eq!(view["municipality"], "Beispielstadt");
     }
