@@ -13,7 +13,8 @@
   import { paths } from "./route.svelte";
   import type { Api } from "./session.svelte";
   import { joinUrl, type Collection } from "./types";
-  import { VEHICLE_ICONS } from "../oplog";
+  import VehicleIcon from "../VehicleIcon.svelte";
+  import type { VehicleIconId } from "../oplog";
 
   type Progress = { controlled_m: number; collected_m: number; open_m: number; total_m: number };
   type Overview = {
@@ -23,7 +24,7 @@
     vehicles: {
       vehicle_id: string;
       team_name: string;
-      icon: string;
+      icon: VehicleIconId;
       members: string[];
       claim: string | null;
       position: { lon: number; lat: number; age_secs: number; outdated: boolean } | null;
@@ -56,7 +57,6 @@
   });
 
   const c = $derived(data?.collection);
-  const iconOf = (icon: string) => VEHICLE_ICONS.find((i) => i.id === icon)?.emoji ?? "🚚";
 </script>
 
 {#if missing}
@@ -133,7 +133,7 @@
             <ul class="plain list" data-testid="vehicles">
               {#each data.vehicles as v (v.vehicle_id)}
                 <li data-testid="vehicle">
-                  <strong>{iconOf(v.icon)} {v.team_name}</strong>
+                  <strong><VehicleIcon id={v.icon} size={22} /> {v.team_name}</strong>
                   <p class="muted small">
                     {v.members.join(", ") || "niemand"}
                     {v.claim ? ` · Gebiet «${v.claim}»` : ""}

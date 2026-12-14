@@ -4,12 +4,13 @@
   import maplibregl from "maplibre-gl";
   import MapFrame from "./MapFrame.svelte";
   import { STATUSES, areaColor, collectionPieceLayers } from "../map";
-  import { VEHICLE_ICONS } from "../oplog";
+  import { iconSvg } from "../vehicleIcons";
+  import type { VehicleIconId } from "../oplog";
 
   type Vehicle = {
     vehicle_id: string;
     team_name: string;
-    icon: string;
+    icon: VehicleIconId;
     position: { lon: number; lat: number; outdated: boolean } | null;
   };
   let {
@@ -91,7 +92,8 @@
       const el = marker.getElement();
       el.classList.add("vehicle-marker");
       el.classList.toggle("outdated", v.position.outdated);
-      el.textContent = `${VEHICLE_ICONS.find((i) => i.id === v.icon)?.emoji ?? "🚚"} ${v.team_name}`;
+      el.innerHTML = iconSvg(v.icon, 28);
+      el.append(` ${v.team_name}`);
       el.title = v.team_name;
       marker.setLngLat([v.position.lon, v.position.lat]);
     }
