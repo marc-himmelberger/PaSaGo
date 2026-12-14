@@ -27,6 +27,7 @@
   import MapTools from "./MapTools.svelte";
   import Sheet, { type Snap } from "./Sheet.svelte";
   import Toast from "./Toast.svelte";
+  import { TAP_HINT } from "./hints";
 
   // Entries of the overflow menu (PRD FR-20); each id is handled in `menuContent` below.
   const menuItems = [
@@ -106,6 +107,8 @@
   let ownAreaNotice = $state<string | undefined>(undefined);
   let noticeDismissed = $state("");
   let tool = $state<"tap" | "drag">("tap");
+  let multi = $state(false);
+  let selected = $state(0);
   // The map follows the own vehicle while a position is shared; a manual pan pauses it.
   let follow = $state(false);
   let runActive = $state(false);
@@ -142,6 +145,14 @@
   );
   // Map buttons, toasts and the selection bar sit above the sheet; over a full sheet the toast sits on its bottom edge.
   const lift = $derived(wide || snap === "full" ? 0 : Math.max(0, Math.min(sheetPx, zoneHeight - 72)));
+  // A guided step is only as tall as its card (and the first area in step 2), so the map keeps its share.
+  const fitTo = $derived(
+    nextStep === "vehicle" && tab === "vehicle"
+      ? '[data-testid="next-step-vehicle"]'
+      : nextStep === "areas" && tab === "areas"
+        ? '[data-testid="claim-area"]'
+        : undefined,
+  );
   const toolsHidden = $derived(!wide && snap !== "peek");
 
   async function loadView(): Promise<boolean> {
@@ -330,7 +341,7 @@
 
   function claimDone() {
     snap = "peek";
-    showToast({ text: `Du fährst jetzt «${myArea?.name ?? "dein Gebiet"}».`, ms: 5000 });
+    showToast({ text: `Du fährst jetzt «${myArea?.name ?? "dein Gebiet"}».`, ms: 4000 });
   }
 
   function marked() {
@@ -383,6 +394,12 @@
       drawing = true;
       drawMap(view);
     }
+  });
+
+  // Without the browser's default body margin the page is exactly as tall as the screen (no 16 px scroll).
+  $effect(() => {
+    document.documentElement.classList.add("pa-page");
+    return () => document.documentElement.classList.remove("pa-page");
   });
 
   // The participant page is a full-screen app: no page scroll, no pull to refresh.
@@ -471,6 +488,10 @@
       <OverflowMenu items={menuItems} content={menuContent} />
     </header>
 
+    {#if !mapReady}
+      <div class="map-loading" data-testid="map-loading" role="status"><span>Karte wird geladen …</span></div>
+    {/if}
+
     <div class="banners" data-testid="banners">
       {#if view.closed}
         <p class="banner closed-banner" role="status" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
@@ -492,9 +513,15 @@
           <button type="button" aria-label="Hinweis schliessen" onclick={() => (noticeDismissed = ownAreaNotice ?? "")}>✕</button>
         </p>
       {/if}
+      {#if multi && selected === 0 && !view.closed}
+        <p class="banner hint" role="status" data-testid="multi-hint">
+          <span>Tippe Strassen an, dann bestätige.</span>
+          <button type="button" onclick={() => (multi = false)}>Beenden</button>
+        </p>
+      {/if}
       {#if !hintShown && !hintTimedOut && !nextStep && snap === "peek" && !view.closed && tool === "tap" && ownAreaNotice === undefined}
         <p class="banner hint" role="status" data-testid="tap-hint">
-          <span>Tippe eine Strasse an, um sie zu markieren.</span>
+          <span>{TAP_HINT}</span>
           <button type="button" aria-label="Hinweis schliessen" onclick={marked}>✕</button>
         </p>
       {/if}
@@ -509,7 +536,8 @@
       bind:px={sheetPx}
       bind:zoneHeight
       scrollKey={tab}
-      fitTo={zoneHeight < 560 && nextStep === "vehicle" && tab === "vehicle" ? '[data-testid="next-step-vehicle"]' : undefined}
+      {fitTo}
+      keepMap={wide ? undefined : 0.4}
     >
       {#snippet tabs()}
         {#each TABS as id (id)}
@@ -579,6 +607,8 @@
           closed={view.closed}
           me={view.me.id}
           bind:tool
+          bind:multi
+          bind:selected
           bind:streetNames
           onMarked={marked}
         />
@@ -635,6 +665,30 @@
   .map {
     position: fixed;
     inset: 0;
+  }
+  .map-loading {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    padding-top: calc(var(--hud-h) + 28px);
+    background: repeating-linear-gradient(135deg, #e4e8ec 0 18px, #eceff2 18px 36px);
+    animation: pulse 1.4s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .map-loading span {
+    align-self: flex-start;
+    padding: 6px 16px;
+    border-radius: 16px;
+    background: #fff;
+    border: 2px solid #14202b;
+    font-weight: 700;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.7;
+    }
   }
   .hud {
     position: fixed;

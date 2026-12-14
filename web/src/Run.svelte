@@ -2,7 +2,7 @@
   // Start and Stop of a run (PRD FR-21), docked at the bottom of the screen in the thumb zone:
   // between them the positions of this device are interpreted as a drive along the streets
   // (domain::run, WASM) and the driven pieces are marked through the operation log, so everyone
-  // sees them live. Without Start nothing is marked. Start waits for the first position (or the
+  // sees them live. Without Start nothing is marked by GPS (tapping a street still marks). Start waits for the first position (or the
   // refusal): with the position blocked it says so and does not start, so the page never pretends
   // to record. The marking is ordinary mark_collected operations with their own ids, so the
   // offline queue (#23) can resend them safely; the interpretation state exists on this device only.
@@ -189,7 +189,7 @@
         ? "Position wird gesucht …"
         : running
           ? `${MODE_LABEL[runMode]}: Fahrt läuft, ${marked} ${marked === 1 ? "Stück" : "Stücke"} markiert.`
-          : "Ohne Start wird nichts markiert.",
+          : "Ohne Start markiert die Fahrt nicht automatisch.",
   );
 </script>
 

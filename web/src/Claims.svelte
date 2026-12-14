@@ -106,12 +106,12 @@
               >
             </div>
           {/if}
+          {#if more === area.id && !closed}
+            <div class="more">
+              <MarkArea {area} {log} logState={current} {closed} {pieces} />
+            </div>
+          {/if}
         </div>
-        {#if more === area.id && !closed}
-          <div class="more">
-            <MarkArea {area} {log} logState={current} {closed} {pieces} />
-          </div>
-        {/if}
       </li>
     {/each}
   </ul>
@@ -214,7 +214,26 @@
   }
   .more {
     display: flex;
-    padding: 8px 4px 0;
+    flex-direction: column;
+    padding-top: 8px;
+    border-top: 2px solid #e1e7ec;
+  }
+  /* A phone: the step card is compact, so the first area (and its button) is in view. */
+  @media (max-height: 900px) {
+    .next {
+      gap: 2px;
+      padding: 6px 12px;
+      border-width: 2px;
+    }
+    .step {
+      font-size: 0.75rem;
+    }
+    .lead {
+      font-size: 0.9375rem;
+    }
+    .area {
+      padding: 8px 12px;
+    }
   }
   .error-text:empty {
     display: none;

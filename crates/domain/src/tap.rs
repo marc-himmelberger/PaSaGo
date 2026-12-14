@@ -14,7 +14,7 @@
 
 use crate::oplog::PieceTarget;
 use crate::{Coord, PieceAssignment, Side, polyline_length_m};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// A vertex of another way this close to a piece boundary (in metres) makes it an intersection.
 pub const JUNCTION_TOLERANCE_M: f64 = 1.5;
@@ -72,6 +72,79 @@ pub fn tap_targets_json(pieces_json: &str, tap_json: &str) -> Result<String, ser
     let pieces = pieces_from_json(pieces_json)?;
     let tap: PieceTarget = serde_json::from_str(tap_json)?;
     serde_json::to_string(&tap_targets(&pieces, tap.way, tap.index, tap.side))
+}
+
+/// A tap is "clear" when the nearest street is at least this far (screen px) nearer than the next street.
+pub const CLEAR_GAP_PX: f64 = 8.0;
+
+/// A piece near a tap with its distance (screen px) from the tap, as the browser measured it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TapCandidate {
+    pub way: i64,
+    pub index: i64,
+    pub distance: f64,
+}
+
+/// A piece named by its way and index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct PieceRef {
+    pub way: i64,
+    pub index: i64,
+}
+
+/// What a tap on the map means (PRD FR-24, wrong-street guard).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TapChoice {
+    /// No street within reach.
+    None,
+    /// One street is clearly meant.
+    Pick { way: i64, index: i64 },
+    /// Two streets are about equally near: ask the participant ("Meintest du A oder B?").
+    Ask { first: PieceRef, second: PieceRef },
+}
+
+/// Decides a tap among the pieces within reach: the nearest street wins when the next street
+/// (another way; further pieces of the same way do not count) is at least [`CLEAR_GAP_PX`] farther.
+#[must_use]
+pub fn choose_tap(candidates: &[TapCandidate]) -> TapChoice {
+    let mut sorted: Vec<&TapCandidate> = candidates.iter().collect();
+    sorted.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+    let Some(first) = sorted.first() else {
+        return TapChoice::None;
+    };
+    let Some(second) = sorted.iter().find(|c| c.way != first.way) else {
+        return TapChoice::Pick {
+            way: first.way,
+            index: first.index,
+        };
+    };
+    if second.distance - first.distance >= CLEAR_GAP_PX {
+        TapChoice::Pick {
+            way: first.way,
+            index: first.index,
+        }
+    } else {
+        TapChoice::Ask {
+            first: PieceRef {
+                way: first.way,
+                index: first.index,
+            },
+            second: PieceRef {
+                way: second.way,
+                index: second.index,
+            },
+        }
+    }
+}
+
+/// For the browser: [`choose_tap`] on a JSON list of `{way, index, distance}`; returns the choice as JSON.
+///
+/// # Errors
+/// If the candidates are not valid JSON of the expected shape.
+pub fn choose_tap_json(candidates_json: &str) -> Result<String, serde_json::Error> {
+    let candidates: Vec<TapCandidate> = serde_json::from_str(candidates_json)?;
+    serde_json::to_string(&choose_tap(&candidates))
 }
 
 /// The pieces as the browser sends them (see [`tap_targets_json`]).
@@ -168,6 +241,60 @@ pub(crate) fn target_in_area(piece: &SectionPiece, area: Option<i64>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cand(way: i64, index: i64, distance: f64) -> TapCandidate {
+        TapCandidate {
+            way,
+            index,
+            distance,
+        }
+    }
+
+    #[test]
+    fn a_lone_street_is_picked() {
+        assert_eq!(
+            choose_tap(&[cand(1, 0, 20.0)]),
+            TapChoice::Pick { way: 1, index: 0 }
+        );
+        assert_eq!(choose_tap(&[]), TapChoice::None);
+    }
+
+    #[test]
+    fn a_clearly_nearer_street_wins() {
+        let c = [cand(2, 4, 12.0), cand(1, 0, 3.0)];
+        assert_eq!(choose_tap(&c), TapChoice::Pick { way: 1, index: 0 });
+        // Exactly the clear gap is clear enough.
+        let c = [cand(1, 0, 3.0), cand(2, 4, 3.0 + CLEAR_GAP_PX)];
+        assert_eq!(choose_tap(&c), TapChoice::Pick { way: 1, index: 0 });
+    }
+
+    #[test]
+    fn two_streets_close_together_ask_which_one() {
+        let c = [cand(1, 0, 20.0), cand(2, 3, 22.0)];
+        assert_eq!(
+            choose_tap(&c),
+            TapChoice::Ask {
+                first: PieceRef { way: 1, index: 0 },
+                second: PieceRef { way: 2, index: 3 }
+            }
+        );
+    }
+
+    #[test]
+    fn other_pieces_of_the_same_street_are_no_second_street() {
+        let c = [cand(1, 0, 5.0), cand(1, 1, 6.0), cand(2, 3, 30.0)];
+        assert_eq!(choose_tap(&c), TapChoice::Pick { way: 1, index: 0 });
+        let c = [cand(1, 0, 5.0), cand(1, 1, 6.0)];
+        assert_eq!(choose_tap(&c), TapChoice::Pick { way: 1, index: 0 });
+    }
+
+    #[test]
+    fn the_choice_works_on_json() {
+        let json = r#"[{"way":1,"index":0,"distance":20},{"way":2,"index":3,"distance":22}]"#;
+        let out = choose_tap_json(json).unwrap();
+        assert!(out.contains(r#""kind":"ask""#), "{out}");
+        assert!(out.contains(r#""second":{"way":2,"index":3}"#), "{out}");
+    }
 
     const STEP: f64 = 0.0001; // about 11 m of latitude
 

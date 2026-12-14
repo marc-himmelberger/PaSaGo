@@ -22,6 +22,8 @@
   --sheet-h: 0px;
   --lift: 0px;
   --zone-w: 100%;
+  /* Height the toasts and the selection bar keep free above the map's attribution button (44 px plus margins). */
+  --attr-clear: 60px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 16px;
   line-height: 1.35;
@@ -47,6 +49,7 @@
 @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
   .pa {
     --zone-w: min(26rem, 46vw);
+    --attr-clear: 0px; /* the attribution sits under the column */
     /* The column is narrow: the action bar stacks the two modes again (Run.svelte). */
     --dock-h: calc(108px + env(safe-area-inset-bottom, 0px));
   }
@@ -275,4 +278,37 @@ html.pa-fixed body {
     transition: none !important;
     animation: none !important;
   }
+}
+
+/*
+ * iOS / WebKit: the page is an app, not a document. UI chrome and the map cannot be selected,
+ * long-pressed (no callout), and taps do not flash grey. Text inputs stay selectable.
+ */
+html.pa-page {
+  -webkit-tap-highlight-color: transparent;
+}
+html.pa-page body {
+  margin: 0; /* the default 8 px margin made the join page 16 px taller than the screen */
+}
+.pa {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.pa input,
+.pa textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+.pa .maplibregl-map,
+.pa .maplibregl-canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.pa a,
+.pa summary,
+.pa input,
+.pa [role="tab"] {
+  touch-action: manipulation;
 }

@@ -97,7 +97,7 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
 
   // Ben taps the east side of the border piece of Kurzgasse: only the half of Süd is marked.
   const tapBorder = screenOf(ben, center, 8.0003953, 47.00008);
-  await ben.mouse.click(tapBorder.x + 6, tapBorder.y);
+  await ben.mouse.click(tapBorder.x + 2, tapBorder.y);
   await expect(ben.getByTestId("mark-feedback")).toContainText("Kurzgasse markiert");
   await expect
     .poll(async () => Number(await sued.getByTestId("area-bar").getAttribute("data-collected-m")), { timeout: 10_000 })

@@ -51,7 +51,7 @@ test("the multi-street selection is confirmed with the sheet closed (US 27, FR-2
   await page.getByTestId("multi-toggle").check();
   await page.getByTestId("tab-tools").tap(); // the active tab again closes the sheet
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await expect(page.getByTestId("selection")).toBeVisible();
+  await expect(page.getByTestId("selection")).toHaveCount(0); // no bar while nothing is selected
   await page.waitForTimeout(500); // the sheet eases down
 
   const haupt = screenOf(page, center, 8.0, 47.0008);
@@ -71,7 +71,7 @@ test("the multi-street selection is confirmed with the sheet closed (US 27, FR-2
   await page.touchscreen.tap(haupt.x, haupt.y);
   await expect(page.getByTestId("selection")).toHaveAttribute("data-count", "1");
   await page.getByTestId("selection-clear").tap();
-  await expect(page.getByTestId("selection")).toHaveAttribute("data-count", "0");
+  await expect(page.getByTestId("selection")).toHaveCount(0);
 });
 
 test("the tapped street is named, the nearest street wins and a tap far from any street marks nothing", async ({ request, browser }) => {

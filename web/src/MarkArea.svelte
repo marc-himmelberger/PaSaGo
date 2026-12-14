@@ -82,7 +82,7 @@
 
 <style>
   .open-dialog {
-    align-self: flex-start;
+    align-self: stretch;
   }
   .backdrop {
     position: fixed;

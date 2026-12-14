@@ -33,10 +33,11 @@
 <style>
   .slot {
     position: fixed;
-    z-index: 30;
+    z-index: 40; /* above every docked bar, the selection bar and the street question */
     left: 8px;
     right: 64px; /* leaves the map buttons at the right edge free */
-    bottom: calc(var(--dock-h) + var(--lift) + 10px);
+    /* Above the attribution button (--attr-clear) and the selection bar (--selection-h): never over a control. */
+    bottom: calc(var(--dock-h) + var(--lift) + 10px + var(--attr-clear, 0px) + var(--selection-h, 0px));
     display: flex;
     justify-content: center;
     pointer-events: none;
@@ -48,7 +49,7 @@
     .slot {
       right: 72px;
       left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
-      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--selection-h, 0px));
       justify-content: flex-start;
     }
   }
