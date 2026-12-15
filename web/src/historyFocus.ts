@@ -5,6 +5,8 @@ export type FocusSection = { street: string | null; length_m: number; lines: [nu
 
 /** One action to show on the map: its street sections and, for Mark Area, the area outline. */
 export type Focus = {
+  /** The History entry shown (it flashes when the focus closes). */
+  entryId: string;
   /** What was done, e.g. "Als gesammelt markiert". */
   title: string;
   sections: FocusSection[];

@@ -117,6 +117,18 @@
   let streetNames = $state<Record<number, string>>({});
   // The History shows one action on the big map (outline, fitted view, street names).
   let focus = $state<Focus | undefined>();
+  // The History page stays open (hidden) behind the focus; closing the focus brings it back and flashes the entry.
+  let historySuspended = $state(false);
+  let flashId = $state<string | undefined>();
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  function closeFocus() {
+    if (!focus) return;
+    flashId = focus.entryId;
+    focus = undefined;
+    historySuspended = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (flashId = undefined), 1800);
+  }
   let progress = $state<Progress | null>(null);
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let syncState = $state<SyncState>("online");
@@ -489,7 +501,7 @@
         {/if}
       </div>
       <SyncStatus {token} {session} />
-      <OverflowMenu items={menuItems} content={menuContent} />
+      <OverflowMenu items={menuItems} content={menuContent} bind:suspended={historySuspended} />
     </header>
 
     {#if !mapReady}
@@ -498,7 +510,7 @@
 
     <div class="banners" data-testid="banners">
       {#if focus}
-        <HistoryFocus map={readyMap} {focus} {padding} onClose={() => (focus = undefined)} />
+        <HistoryFocus map={readyMap} {focus} {padding} onClose={closeFocus} />
       {/if}
       {#if view.closed}
         <p class="banner closed-banner" role="status" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
@@ -645,10 +657,12 @@
       closed={view?.closed ?? false}
       pieces={() => marking?.pieces() ?? []}
       areas={view?.areas ?? []}
+      {flashId}
       onFocus={(f) => {
         focus = f;
         snap = "peek";
-        close();
+        historySuspended = true;
+        flashId = undefined;
       }}
     />
   {:else if id === "ranking"}

@@ -19,6 +19,8 @@
   } = $props();
 
   const SOURCE = "history-focus";
+  /** The halo colour: magenta, apart from the status colours (grey, green, blue) and the blue GPS dots. */
+  const HALO = "#c4007a";
   let card = $state<HTMLElement>();
   // What the map really shows once it stopped moving (for the tests and the diagnosis): how many
   // outline pieces are drawn and whether the whole focus is inside the visible map.
@@ -31,10 +33,17 @@
     const data = focusGeoJson(focus) as never;
     m.addSource(SOURCE, { type: "geojson", data });
     const before = m.getLayer("street-labels") ? "street-labels" : undefined;
-    m.addLayer({ id: "history-focus-area", type: "fill", source: SOURCE, filter: ["==", ["get", "kind"], "area"], paint: { "fill-color": "#d94f00", "fill-opacity": 0.08 } }, before);
-    m.addLayer({ id: "history-focus-area-line", type: "line", source: SOURCE, filter: ["==", ["get", "kind"], "area"], paint: { "line-color": "#d94f00", "line-width": 4, "line-dasharray": [2, 1.5] } }, before);
-    m.addLayer({ id: "history-focus-casing", type: "line", source: SOURCE, filter: ["==", ["get", "kind"], "section"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 10, 18, 26] } }, before);
-    m.addLayer({ id: "history-focus-line", type: "line", source: SOURCE, filter: ["==", ["get", "kind"], "section"], layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "#d94f00", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 5, 18, 14], "line-opacity": 0.75 } }, before);
+    // The halo lies UNDER the status lines of the pieces: a white casing and a wide magenta line.
+    // The section keeps its own look (green, blue, grey) on top of it. Magenta is no status colour
+    // and no GPS blue; the shape (a wide double outline) tells the focus apart without colour.
+    const under = m.getLayer("pieces-casing-whole-open") ? "pieces-casing-whole-open" : before;
+    const width = (extra: number) => ["interpolate", ["linear"], ["zoom"], 12, 10 + extra, 15, 16 + extra, 18, 30 + extra] as never;
+    const round = { "line-cap": "round", "line-join": "round" } as const;
+    const sections = ["==", ["get", "kind"], "section"] as never;
+    m.addLayer({ id: "history-focus-area", type: "fill", source: SOURCE, filter: ["==", ["get", "kind"], "area"], paint: { "fill-color": HALO, "fill-opacity": 0.06 } }, under);
+    m.addLayer({ id: "history-focus-area-line", type: "line", source: SOURCE, filter: ["==", ["get", "kind"], "area"], paint: { "line-color": HALO, "line-width": 4, "line-dasharray": [2, 1.5] } }, under);
+    m.addLayer({ id: "history-focus-casing", type: "line", source: SOURCE, filter: sections, layout: round, paint: { "line-color": "#ffffff", "line-width": width(8) } }, under);
+    m.addLayer({ id: "history-focus-line", type: "line", source: SOURCE, filter: sections, layout: round, paint: { "line-color": HALO, "line-width": width(0) } }, under);
     return () => {
       for (const id of ["history-focus-line", "history-focus-casing", "history-focus-area-line", "history-focus-area"]) if (m.getLayer(id)) m.removeLayer(id);
       if (m.getSource(SOURCE)) m.removeSource(SOURCE);
@@ -46,11 +55,12 @@
     const m = map;
     const box = focusBounds(focus);
     if (!m || !box) return;
+    // The right side keeps clear of the map-side buttons (the Ziehen toggle is the widest).
     // Closing the focus brings back the view the participant had.
     const before = { center: m.getCenter(), zoom: m.getZoom() };
     const cardH = card?.getBoundingClientRect().height ?? 90;
     m.fitBounds(box, {
-      padding: { top: Math.max(padding.top, 0) + cardH + 16, bottom: Math.max(padding.bottom - padding.top, 0) + 24, left: padding.left + 24, right: 24 },
+      padding: { top: Math.max(padding.top, 0) + cardH + 16, bottom: Math.max(padding.bottom - padding.top, 0) + 24, left: padding.left + 24, right: 132 },
       maxZoom: 18.5,
       duration: 0,
     });
@@ -92,7 +102,7 @@
     padding: 8px 8px 8px 14px;
     border-radius: 12px;
     background: #fff;
-    border: 2px solid #d94f00;
+    border: 2px solid #c4007a;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
   }
   .text {
