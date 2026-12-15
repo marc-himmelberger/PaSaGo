@@ -508,12 +508,6 @@
           Kein Netz. Deine Markierungen werden gesendet, sobald du wieder Empfang hast.
         </p>
       {/if}
-      {#if tool === "drag" && !view.closed}
-        <p class="banner" role="status" data-testid="drag-banner">
-          <span>Ziehen: Fahre einer Strasse entlang. Daneben verschiebst du die Karte.</span>
-          <button type="button" onclick={() => (tool = "tap")}>Beenden</button>
-        </p>
-      {/if}
       {#if ownAreaNotice !== undefined && noticeDismissed !== ownAreaNotice}
         <p class="banner notice" role="status" data-testid="own-area-notice">
           <span>Hinweis: {ownAreaNotice ? `«${ownAreaNotice}»` : "Dieses Gebiet"} hast du selbst gesammelt. Kontrollieren ist trotzdem erlaubt.</span>
@@ -535,7 +529,7 @@
     </div>
 
     {#if !toolsHidden}
-      <MapTools map={readyMap} bind:tool closed={view.closed} bind:follow canFollow={sharing && !view.closed} />
+      <MapTools map={readyMap} bind:follow canFollow={sharing && !view.closed} />
     {/if}
 
     <Sheet
