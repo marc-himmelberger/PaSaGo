@@ -23,6 +23,8 @@
   import OverflowMenu from "./OverflowMenu.svelte";
   import Ranking from "./Ranking.svelte";
   import History from "./History.svelte";
+  import HistoryFocus from "./HistoryFocus.svelte";
+  import type { Focus } from "./historyFocus";
   import ProgressBar from "./ProgressBar.svelte";
   import MapTools from "./MapTools.svelte";
   import Sheet, { type Snap } from "./Sheet.svelte";
@@ -113,6 +115,20 @@
   let follow = $state(false);
   let runActive = $state(false);
   let streetNames = $state<Record<number, string>>({});
+  // The History shows one action on the big map (outline, fitted view, street names).
+  let focus = $state<Focus | undefined>();
+  // The History page stays open (hidden) behind the focus; closing the focus brings it back and flashes the entry.
+  let historySuspended = $state(false);
+  let flashId = $state<string | undefined>();
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  function closeFocus() {
+    if (!focus) return;
+    flashId = focus.entryId;
+    focus = undefined;
+    historySuspended = false;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => (flashId = undefined), 1800);
+  }
   let progress = $state<Progress | null>(null);
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let syncState = $state<SyncState>("online");
@@ -485,7 +501,7 @@
         {/if}
       </div>
       <SyncStatus {token} {session} />
-      <OverflowMenu items={menuItems} content={menuContent} />
+      <OverflowMenu items={menuItems} content={menuContent} bind:suspended={historySuspended} />
     </header>
 
     {#if !mapReady}
@@ -493,18 +509,15 @@
     {/if}
 
     <div class="banners" data-testid="banners">
+      {#if focus}
+        <HistoryFocus map={readyMap} {focus} {padding} onClose={closeFocus} />
+      {/if}
       {#if view.closed}
         <p class="banner closed-banner" role="status" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
       {/if}
       {#if syncState === "offline"}
         <p class="banner offline" role="status" data-testid="offline-banner">
           Kein Netz. Deine Markierungen werden gesendet, sobald du wieder Empfang hast.
-        </p>
-      {/if}
-      {#if tool === "drag" && !view.closed}
-        <p class="banner" role="status" data-testid="drag-banner">
-          <span>Ziehen: Fahre einer Strasse entlang. Daneben verschiebst du die Karte.</span>
-          <button type="button" onclick={() => (tool = "tap")}>Beenden</button>
         </p>
       {/if}
       {#if ownAreaNotice !== undefined && noticeDismissed !== ownAreaNotice}
@@ -528,7 +541,7 @@
     </div>
 
     {#if !toolsHidden}
-      <MapTools map={readyMap} bind:tool closed={view.closed} bind:follow canFollow={sharing && !view.closed} />
+      <MapTools map={readyMap} bind:follow canFollow={sharing && !view.closed} />
     {/if}
 
     <Sheet
@@ -635,9 +648,23 @@
   {/if}
 </div>
 
-{#snippet menuContent(id: string)}
+{#snippet menuContent(id: string, close: () => void)}
   {#if id === "history"}
-    <History {log} logState={current} me={view?.me.id ?? 0} closed={view?.closed ?? false} {streetNames} />
+    <History
+      {log}
+      logState={current}
+      me={view?.me.id ?? 0}
+      closed={view?.closed ?? false}
+      pieces={() => marking?.pieces() ?? []}
+      areas={view?.areas ?? []}
+      {flashId}
+      onFocus={(f) => {
+        focus = f;
+        snap = "peek";
+        historySuspended = true;
+        flashId = undefined;
+      }}
+    />
   {:else if id === "ranking"}
     <Ranking {token} {session} me={view?.me.id ?? 0} areas={view?.areas ?? []} />
   {:else if id === "about"}

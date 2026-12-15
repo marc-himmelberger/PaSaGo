@@ -92,7 +92,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
   test.setTimeout(180_000);
   const c = await collection(request, "2027-08-01");
   // The vehicle claims Sued, yet Hauptstrasse (Nord) is marked: a claim never limits marking.
-  const anna = await joined(browser, c.joinPath, "Anna", "?simulator=7&noise=3&manual=1", "Raben", "Sued");
+  const anna = await joined(browser, c.joinPath, "Anna", "?simulator=7&noise=3&manual=1&free=1", "Raben", "Sued");
   const ben = await joined(browser, c.joinPath, "Ben", "");
 
   await sharePosition(anna);

@@ -5,6 +5,7 @@ import init, {
   collected_areas,
   derive_state_with_pending,
   history,
+  history_focus,
   piece_lengths,
   queue_front,
   queue_pop_front,
@@ -14,6 +15,7 @@ import init, {
   tap_targets,
   choose_tap,
   range_targets,
+  path_targets,
   both_halves,
   merge_targets,
   area_mark_plan,
@@ -32,6 +34,8 @@ export async function loadDomain(): Promise<{
   deriveStateWithPending: (logJson: string, queueJson: string, author: number) => string;
   /** The History of a participant from a log (see `domain::history`). */
   history: (logJson: string, participant: number) => string;
+  /** The street sections an action changed, named and measured (see `domain::history::focus_sections`): the action's changes and the pieces (with `street`, `geometry`) as JSON; `[{street, length_m, lines}]` out. */
+  historyFocus: (changesJson: string, piecesJson: string) => string;
   /** The areas each vehicle collected in, `{vehicleId: areaId[]}` as JSON (see `domain::own_areas`): log, pieces. */
   collectedAreas: (logJson: string, piecesJson: string) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
@@ -42,6 +46,8 @@ export async function loadDomain(): Promise<{
   startRun: (mode: string, piecesJson: string) => GpsRun;
   /** The pieces a drag along a street marks (see `domain::range`): `{way, from, to, side?, both_halves?}`. */
   rangeTargets: (piecesJson: string, rangeJson: string) => string;
+  /** The pieces a finger path across several streets marks (see `domain::range::path_targets`): `{path: [[lon, lat]], reach_m, both_halves?}`. */
+  pathTargets: (piecesJson: string, pathJson: string) => string;
   /** Half targets as whole pieces (both halves of a border piece). */
   bothHalves: (targetsJson: string) => string;
   /** The union of several target lists as JSON `[[target]]`: a multi-street selection. */
@@ -69,10 +75,12 @@ export async function loadDomain(): Promise<{
     deriveState: derive_state,
     deriveStateWithPending: derive_state_with_pending,
     history,
+    historyFocus: history_focus,
     collectedAreas: collected_areas,
     tapTargets: tap_targets,
     chooseTap: choose_tap,
     rangeTargets: range_targets,
+    pathTargets: path_targets,
     bothHalves: both_halves,
     mergeTargets: merge_targets,
     areaMarkPlan: area_mark_plan,

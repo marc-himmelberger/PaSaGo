@@ -4,6 +4,7 @@
 //! browser (see ADR 0001). Terms follow `GLOSSARY.md`.
 
 pub mod area_marking;
+pub mod border_layout;
 pub mod closing;
 pub mod history;
 pub mod interpretation;
@@ -15,6 +16,7 @@ pub mod range;
 pub mod ranking;
 pub mod run;
 pub mod simulation;
+pub mod street_drive;
 pub mod tap;
 
 /// Streets up to this length are a single piece (PRD FR-2).

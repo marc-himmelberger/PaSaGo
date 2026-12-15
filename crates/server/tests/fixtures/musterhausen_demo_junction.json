@@ -1,0 +1,4 @@
+{"version": 0.6, "generator": "hand-written fictional fixture (Musterhausen demo junction)", "elements": [
+{"type": "way", "id": 1101, "tags": {"highway": "residential", "name": "Querstrasse"}, "geometry": [{"lat": 47.0006, "lon": 8.0014}, {"lat": 47.0006, "lon": 8.002}, {"lat": 47.0006, "lon": 8.0026}]},
+{"type": "way", "id": 1102, "tags": {"highway": "residential", "name": "Stichweg"}, "geometry": [{"lat": 47.0006, "lon": 8.002}, {"lat": 47.0009, "lon": 8.002}]}
+]}

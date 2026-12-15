@@ -1,20 +1,16 @@
 <script lang="ts">
   // Buttons on the map, at the right edge above the sheet (so they move with it, brief rules 42, 43):
-  // zoom in and out (pinching is not the only way), the legend, and the explicit switch to the
-  // "Ziehen" marking mode (see Marking.svelte). All 48 px.
+  // zoom in and out (pinching is not the only way), the legend and centring on the own vehicle.
+  // The marking mode (Antippen / Ziehen) is switched in the Markieren tab only (Marking.svelte). All 48 px.
   import type maplibregl from "maplibre-gl";
   import Legend from "./Legend.svelte";
 
   let {
     map,
-    tool = $bindable("tap"),
-    closed,
     follow = $bindable(false),
     canFollow = false,
   }: {
     map: maplibregl.Map | undefined;
-    tool?: "tap" | "drag";
-    closed: boolean;
     /** The map follows the own vehicle (on while a position is shared, off after a manual pan). */
     follow?: boolean;
     canFollow?: boolean;
@@ -28,19 +24,6 @@
     <div class="legend-card" data-testid="legend-card">
       <Legend />
     </div>
-  {/if}
-  {#if !closed}
-    <button
-      type="button"
-      class="mode"
-      class:on={tool === "drag"}
-      aria-pressed={tool === "drag"}
-      data-testid="map-tool-drag"
-      onclick={() => (tool = tool === "drag" ? "tap" : "drag")}
-    >
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 18 L20 6" stroke="currentColor" stroke-width="3" stroke-linecap="round" /><circle cx="4" cy="18" r="2.6" fill="currentColor" /><circle cx="20" cy="6" r="2.6" fill="currentColor" /></svg>
-      <span>Ziehen</span>
-    </button>
   {/if}
   {#if canFollow}
     <button

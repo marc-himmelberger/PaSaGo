@@ -28,6 +28,29 @@ impl Simulator {
         self.0.drive(east, north, secs);
     }
 
+    /// Gives the vehicle streets to follow: JSON, a list of lines of `[lon, lat]`. False if invalid.
+    pub fn set_streets(&mut self, json: &str) -> bool {
+        match domain::street_drive::streets_from_json(json) {
+            Ok(streets) => {
+                self.0.set_streets(&streets);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// Drives along the streets (`forward` -1/0/1 for S/W, `turn` -1/0/1 for A/D). False if the
+    /// vehicle has no streets; then nothing moved and the caller drives freely.
+    pub fn drive_on_streets(&mut self, forward: i8, turn: i8, secs: f64) -> bool {
+        self.0.drive_on_streets(forward, turn, secs)
+    }
+
+    /// The true position without noise as `[lon, lat]`.
+    pub fn true_position(&self) -> Vec<f64> {
+        let (lon, lat) = self.0.true_position();
+        vec![lon, lat]
+    }
+
     /// Makes the next fix an implausible jump by the given metres.
     pub fn jump(&mut self, east_m: f64, north_m: f64) {
         self.0.jump(east_m, north_m);

@@ -6,13 +6,15 @@
   // is closed the list stays visible but cannot be changed. Opened from the overflow menu.
   import { loadDomain } from "./domain";
   import type { CollectionState, OperationLog } from "./oplog";
-  import { piecesText, undoneText } from "./undo";
+  import { undoneText } from "./undo";
+  import { sectionsText, type Focus, type FocusSection } from "./historyFocus";
 
   type Change = { way: number; index: number; side?: "left" | "right"; before: string; after: string };
   type Entry = {
     id: string;
     seq: number;
     action: "mark_collected" | "mark_area" | "mark_controlled";
+    area_id: number | null;
     changes: Change[];
     undone: { by: string; reverted: number; skipped: number } | null;
   };
@@ -22,18 +24,27 @@
     logState,
     me,
     closed,
-    streetNames = {},
+    pieces,
+    areas,
+    onFocus,
+    flashId,
   }: {
     log: OperationLog | undefined;
     logState: CollectionState | undefined;
     me: number;
     closed: boolean;
-    /** Street names by OSM way id, if known. */
-    streetNames?: Record<number, string>;
+    /** The collection's pieces as loaded (street name and geometry for the map). */
+    pieces: () => { properties: { way: number; index: number; street?: string | null }; geometry: { coordinates: unknown } }[];
+    areas: { id: number; name: string; polygon: [number, number][] }[];
+    /** Shows the entry's street sections on the big map (the page closes). */
+    onFocus: (focus: Focus) => void;
+    /** The entry that was just shown on the map: it flashes briefly (an outline when motion is reduced). */
+    flashId?: string;
   } = $props();
 
   let entries = $state<Entry[]>([]);
-  let open = $state<string | null>(null);
+  /** The street sections of every entry by id, from the domain code. */
+  let sections = $state<Record<string, FocusSection[]>>({});
   let message = $state("");
   let failed = $state(false);
 
@@ -43,7 +54,13 @@
     const json = log.entriesJson();
     let active = true;
     loadDomain().then((domain) => {
-      if (active) entries = JSON.parse(domain.history(json, me));
+      if (!active) return;
+      const list: Entry[] = JSON.parse(domain.history(json, me));
+      const wire = JSON.stringify(
+        pieces().map((f) => ({ way: f.properties.way, index: f.properties.index, street: f.properties.street ?? null, geometry: f.geometry.coordinates })),
+      );
+      sections = Object.fromEntries(list.map((e) => [e.id, JSON.parse(domain.historyFocus(JSON.stringify(e.changes), wire)) as FocusSection[]]));
+      entries = list;
     });
     return () => (active = false);
   });
@@ -54,11 +71,24 @@
     mark_controlled: "Als kontrolliert markiert",
   };
 
+  /** "Mellingerstrasse, 40 m · Bahnweg, 20 m und 3 weitere" (never piece numbers). */
   const streetsOf = (e: Entry) => {
-    const ways = [...new Set(e.changes.map((c) => c.way))];
-    const names = ways.map((w) => streetNames[w] ?? `Strasse ${w}`);
-    return names.slice(0, 2).join(", ") + (names.length > 2 ? ` und ${names.length - 2} weitere` : "");
+    if (e.action === "mark_area") {
+      const area = areas.find((a) => a.id === e.area_id);
+      if (area) return `Gebiet «${area.name}»`;
+    }
+    return sectionsText(sections[e.id] ?? []);
   };
+
+  function show(e: Entry) {
+    const area = e.action === "mark_area" ? areas.find((a) => a.id === e.area_id) : undefined;
+    onFocus({
+      entryId: e.id,
+      title: LABELS[e.action],
+      sections: sections[e.id] ?? [],
+      area: area ? { name: area.name, polygon: area.polygon } : undefined,
+    });
+  }
 
   async function undo(e: Entry) {
     if (closed || !log) return;
@@ -84,29 +114,18 @@
   {:else}
     <ul>
       {#each entries as e (e.id)}
-        <li data-testid="history-entry" data-undone={e.undone ? "true" : "false"}>
+        <li data-testid="history-entry" data-undone={e.undone ? "true" : "false"} data-flash={flashId === e.id ? "true" : "false"} class:flash={flashId === e.id}>
           <div class="row">
             <div class="what">
               <strong>{LABELS[e.action]}</strong>
-              <span>{streetsOf(e)} · {piecesText(e.changes.length)}</span>
+              <span data-testid="history-streets">{streetsOf(e)}</span>
             </div>
             {#if !e.undone && !closed}
               <button type="button" data-testid="undo" onclick={() => undo(e)}>Rückgängig</button>
             {/if}
           </div>
           {#if e.undone}<p class="undone" data-testid="history-outcome">{undoneText(e.undone)}</p>{/if}
-          <button type="button" class="quiet" data-testid="history-open" aria-expanded={open === e.id} onclick={() => (open = open === e.id ? null : e.id)}>
-            {open === e.id ? "Details ausblenden" : "Details"}
-          </button>
-          {#if open === e.id}
-            <ul class="detail" data-testid="history-detail">
-              {#each e.changes as c, i (i)}
-                <li>
-                  {streetNames[c.way] ?? `Strasse ${c.way}`}, Stück {c.index}{c.side === "left" ? " (linke Seite)" : c.side === "right" ? " (rechte Seite)" : ""}
-                </li>
-              {/each}
-            </ul>
-          {/if}
+          <button type="button" class="quiet" data-testid="history-open" onclick={() => show(e)}>Auf der Karte zeigen</button>
         </li>
       {/each}
     </ul>
@@ -154,12 +173,27 @@
     font-size: 0.9375rem;
     color: #33414d;
   }
-  .detail {
-    margin: 0;
-    font-size: 0.9375rem;
-    max-height: 9rem;
-    overflow: auto;
-    gap: 2px;
+  li.flash {
+    border-color: #c4007a;
+    animation: flash 1.8s ease-out;
+  }
+  @keyframes flash {
+    0%,
+    30% {
+      background: #fbd9ee;
+      box-shadow: 0 0 0 4px #c4007a;
+    }
+    100% {
+      background: transparent;
+      box-shadow: 0 0 0 0 rgba(196, 0, 122, 0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* No fade: the outline just stays while the flag is set. */
+    li.flash {
+      animation: none;
+      box-shadow: 0 0 0 4px #c4007a;
+    }
   }
   .feedback:empty {
     display: none;

@@ -53,6 +53,7 @@ export default defineConfig({
         PASAGO_WEB_DIR: "web/dist-demo",
         PASAGO_TILES_DIR: "tiles",
         PASAGO_DEMO: "1",
+        PASAGO_OVERPASS_URL: `http://127.0.0.1:${OVERPASS_PORT}`,
         PASAGO_ADMIN_PASSWORD: ADMIN_PASSWORD,
       },
       url: `http://${demoAddress}/health`,

@@ -67,7 +67,7 @@ To set Open pieces to Collected by hand (a tap on a street section) or later by 
 _Avoid_: Tick (in code), check off, flag
 
 **Range** (Bereich):
-The part of one street that a drag along it covers, from the piece at the start of the drag to the piece at its end, within the area where the drag started. It is marked like a street section.
+The pieces that a one-finger drag along the streets covers: on each street the finger follows, from the piece at the start of its run to the piece at its end, within the area where that run started. A drag may change streets (round a corner, over an intersection); it is still one range. It is marked like a street section.
 _Avoid_: Stretch, interval, slice
 
 **Selection** (Auswahl):
