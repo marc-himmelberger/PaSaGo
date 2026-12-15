@@ -27,6 +27,7 @@
     pieces,
     areas,
     onFocus,
+    flashId,
   }: {
     log: OperationLog | undefined;
     logState: CollectionState | undefined;
@@ -37,6 +38,8 @@
     areas: { id: number; name: string; polygon: [number, number][] }[];
     /** Shows the entry's street sections on the big map (the page closes). */
     onFocus: (focus: Focus) => void;
+    /** The entry that was just shown on the map: it flashes briefly (an outline when motion is reduced). */
+    flashId?: string;
   } = $props();
 
   let entries = $state<Entry[]>([]);
@@ -80,6 +83,7 @@
   function show(e: Entry) {
     const area = e.action === "mark_area" ? areas.find((a) => a.id === e.area_id) : undefined;
     onFocus({
+      entryId: e.id,
       title: LABELS[e.action],
       sections: sections[e.id] ?? [],
       area: area ? { name: area.name, polygon: area.polygon } : undefined,
@@ -110,7 +114,7 @@
   {:else}
     <ul>
       {#each entries as e (e.id)}
-        <li data-testid="history-entry" data-undone={e.undone ? "true" : "false"}>
+        <li data-testid="history-entry" data-undone={e.undone ? "true" : "false"} data-flash={flashId === e.id ? "true" : "false"} class:flash={flashId === e.id}>
           <div class="row">
             <div class="what">
               <strong>{LABELS[e.action]}</strong>
@@ -168,6 +172,28 @@
   .undone {
     font-size: 0.9375rem;
     color: #33414d;
+  }
+  li.flash {
+    border-color: #c4007a;
+    animation: flash 1.8s ease-out;
+  }
+  @keyframes flash {
+    0%,
+    30% {
+      background: #fbd9ee;
+      box-shadow: 0 0 0 4px #c4007a;
+    }
+    100% {
+      background: transparent;
+      box-shadow: 0 0 0 0 rgba(196, 0, 122, 0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    /* No fade: the outline just stays while the flag is set. */
+    li.flash {
+      animation: none;
+      box-shadow: 0 0 0 4px #c4007a;
+    }
   }
   .feedback:empty {
     display: none;
