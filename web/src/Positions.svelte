@@ -45,13 +45,18 @@
   } = $props();
 
   const POLL_MS = 3000;
+  /** Diameter of the dot that marks the exact coordinate of a vehicle. */
+  const ANCHOR_PX = 14;
   const SEND_MS = 4000;
 
   let vehicles = $state<VehicleOnMap[]>([]);
   let message = $state("");
+  // Demo only (FR-43): the true position of the simulated own vehicle, set by demo/gpsDots.
+  let trueAt = $state<[number, number] | undefined>();
   const markers = new Map<string, { marker: maplibregl.Marker; element: HTMLElement }>();
   let positionSource: PositionSource | undefined;
   let lastFix: Fix | undefined;
+  let stopDots: (() => void) | undefined;
   // Fixes of a source with `sendEveryFix` are sent one after the other, so none is lost or reordered.
   let sendQueue: Promise<void> = Promise.resolve();
   let sendTimer: ReturnType<typeof setInterval> | undefined;
@@ -98,6 +103,14 @@
     message = "";
     positionSource = source();
     sharing = true;
+    if (__PASAGO_DEMO__ && map) {
+      const m = map;
+      void import("./demo/gpsDots").then(({ showGpsDots }) => {
+        if (!sharing) return;
+        stopDots?.();
+        stopDots = showGpsDots(m, (at) => (trueAt = at));
+      });
+    }
     positionSource.start(
       (fix) => {
         const first = !lastFix;
@@ -131,6 +144,9 @@
     positionSource?.stop();
     positionSource = undefined;
     clearInterval(sendTimer);
+    stopDots?.();
+    stopDots = undefined;
+    trueAt = undefined;
     lastFix = undefined;
     sharing = false;
   }
@@ -157,13 +173,23 @@
         const element = document.createElement("div");
         element.className = "vehicle-marker";
         element.dataset.testid = "vehicle-marker";
-        element.innerHTML = '<span class="pin"></span><span class="name"></span><span class="age"></span>';
-        entry = { marker: new (maplibre().Marker)({ element }).setLngLat([v.position.lon, v.position.lat]).addTo(map), element };
+        // The anchor dot sits on the exact coordinate; the label (icon, team name) is offset beside it.
+        element.innerHTML =
+          '<span class="anchor"></span><span class="label"><span class="pin"></span><span class="name"></span><span class="age"></span></span>';
+        entry = {
+          marker: new (maplibre().Marker)({ element, anchor: "left", offset: [-ANCHOR_PX / 2, 0] })
+            .setLngLat([v.position.lon, v.position.lat])
+            .addTo(map),
+          element,
+        };
         markers.set(v.vehicle_id, entry);
       }
-      entry.marker.setLngLat([v.position.lon, v.position.lat]);
-      if (follow && v.vehicle_id === ownVehicleId && !v.position.outdated) {
-        map.easeTo({ center: [v.position.lon, v.position.lat], duration: 500, essential: true });
+      const own = v.vehicle_id === ownVehicleId;
+      // Demo: the own marker follows the true simulated position; the noisy fixes are the blue dots.
+      const at: [number, number] = own && trueAt ? trueAt : [v.position.lon, v.position.lat];
+      entry.marker.setLngLat(at);
+      if (follow && own && !v.position.outdated) {
+        map.easeTo({ center: at, duration: 500, essential: true });
       }
       const el = entry.element;
       el.dataset.outdated = String(v.position.outdated);
@@ -292,15 +318,32 @@
   :global(.vehicle-marker) {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
     max-width: min(70vw, 11rem);
+    color: #14202b;
+    font: 700 0.8125rem/1.2 system-ui, sans-serif;
+    white-space: nowrap;
+  }
+  /* The exact coordinate: the dot's centre is the position. */
+  :global(.vehicle-marker .anchor) {
+    flex: none;
+    box-sizing: border-box;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #14202b;
+    border: 2px solid #fff;
+    box-shadow: 0 0 0 1px #14202b;
+  }
+  :global(.vehicle-marker .label) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
     padding: 2px 8px 2px 3px;
     background: #fff;
     border: 2px solid #14202b;
     border-radius: 20px;
-    color: #14202b;
-    font: 700 0.8125rem/1.2 system-ui, sans-serif;
-    white-space: nowrap;
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
   }
   :global(.vehicle-marker .name) {
@@ -317,14 +360,22 @@
     width: 30px;
     height: 30px;
   }
-  :global(.vehicle-marker[data-own="true"]) {
+  :global(.vehicle-marker[data-own="true"] .label) {
     border: 3px solid #0b5cad;
   }
-  :global(.vehicle-marker[data-outdated="true"]) {
+  :global(.vehicle-marker[data-own="true"] .anchor) {
+    background: #0b5cad;
+    box-shadow: 0 0 0 1px #0b5cad;
+  }
+  :global(.vehicle-marker[data-outdated="true"] .label) {
     background: #e3e7ea;
     border-style: dashed;
     border-color: #4a5560;
     color: #33414d;
+  }
+  :global(.vehicle-marker[data-outdated="true"] .anchor) {
+    background: #8a949d;
+    box-shadow: 0 0 0 1px #4a5560;
   }
   :global(.vehicle-marker[data-outdated="true"] .pin) {
     filter: grayscale(1);
