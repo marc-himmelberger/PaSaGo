@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "../admin-helpers";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, readPad, screenOf } from "../helpers";
+import { closeMenu, openMenu, readPad, screenOf, showOnMap } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -61,14 +61,20 @@ test("the history lists own actions, undoes them for everyone, is read-only afte
   await expect(ben.getByTestId("history-empty")).toBeVisible();
   await closeMenu(ben);
 
-  // Opening the entry shows the pieces; undoing reopens them for everyone.
-  await anna.getByTestId("history-open").click();
-  await expect(anna.getByTestId("history-detail")).toBeVisible();
+  // The entry names the street and its length, never piece numbers. "Auf der Karte zeigen" closes
+  // the page, outlines the street on the big map, fits the view to it and closes with one tap.
+  await expect(anna.getByTestId("history-streets")).toHaveText("Hauptstrasse, 100 m");
+  await expect(anna.getByTestId("history-entry")).not.toContainText("Stück");
+  await showOnMap(anna, "Hauptstrasse, 100 m");
+  await openMenu(anna, "history");
   await anna.getByTestId("undo").click();
   await expect(anna.getByTestId("history-entry")).toHaveAttribute("data-undone", "true");
   await expect(anna.getByTestId("undo-feedback")).toContainText("Rückgängig gemacht: 10 Stücke");
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBe(0);
   await expect(anna.getByTestId("history-outcome")).toContainText("Rückgängig gemacht");
+  // An undone entry can still be shown on the map.
+  await showOnMap(anna, "Hauptstrasse, 100 m");
+  await openMenu(anna, "history");
   await closeMenu(anna);
 
   // The history survives a reload of the page (rebuilt from the log).
@@ -107,9 +113,8 @@ test("the history lists own actions, undoes them for everyone, is read-only afte
   await request.post(`/api/admin/collections/${collection.id}/close`, { headers: AUTH });
   await expect(anna.getByTestId("closed-banner")).toBeVisible({ timeout: 10_000 });
   await openMenu(anna, "history");
-  await anna.getByTestId("history-open").first().click();
-  await expect(anna.getByTestId("history-detail")).toBeVisible();
   await expect(anna.getByTestId("undo")).toHaveCount(0);
+  await showOnMap(anna, "Hauptstrasse, 100 m");
   const refused = await request.post(`/api/collections/${collection.token}/operations`, {
     headers: { "X-Session": session! },
     data: { id: "late-undo", type: "undo", target: "x" },
@@ -140,4 +145,28 @@ test("the admin page shows the action log of a collection", async ({ page, reque
   await expect(overview.getByTestId("action-log-row")).toHaveCount(1);
   await expect(overview.getByTestId("action-log-row")).toContainText("Carl");
   await expect(overview.getByTestId("action-log-row")).toContainText("Fahrzeug angelegt");
+});
+
+test("on a phone the history shows an action on the map and leaves the map visible", async ({ request, browser }) => {
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer den Verlauf am Handy" } })
+  ).json();
+  const collection = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-06-17" } })
+  ).json();
+  const context = await browser.newContext({ baseURL: DEMO_URL, viewport: { width: 360, height: 640 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto(collection.join_path);
+  await page.getByTestId("nickname").fill("Dora");
+  await page.getByRole("button", { name: "Beitreten" }).click();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-pieces", /^[1-9]/);
+  const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
+  const marked = await request.post(`/api/collections/${collection.token}/operations`, {
+    headers: { "X-Session": session! },
+    data: { id: "phone-mark", type: "mark_collected", pieces: [2, 3, 4].map((index) => ({ way: 1001, index })) },
+  });
+  expect(marked.ok()).toBeTruthy();
+  await openMenu(page, "history");
+  await expect(page.getByTestId("history-streets")).toHaveText("Hauptstrasse, 30 m");
+  await showOnMap(page, "Hauptstrasse, 30 m");
 });

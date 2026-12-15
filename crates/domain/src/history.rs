@@ -8,9 +8,12 @@
 //! It then shows up in the History as one entry and can be undone by `Undo`, like
 //! marking by tap.
 
-use serde::Serialize;
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
 
 use crate::oplog::{LogEntry, OperationKind, State, StatusChange, UndoInfo};
+use crate::{Coord, polyline_length_m};
 
 /// What kind of action a History entry is (the web page picks the German text).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -52,6 +55,8 @@ pub struct HistoryEntry {
     pub id: String,
     pub seq: u64,
     pub action: ActionKind,
+    /// The area a Mark Area action marked (for outlining it on the map).
+    pub area_id: Option<i64>,
     /// The pieces the action changed (actions that changed nothing are not listed).
     pub changes: Vec<StatusChange>,
     /// Set once the action was undone: how many pieces were reverted and skipped.
@@ -74,6 +79,10 @@ pub fn history(log: &[LogEntry], state: &State, participant: i64) -> Vec<History
                 id: e.operation.id.clone(),
                 seq: e.seq,
                 action,
+                area_id: match &e.operation.kind {
+                    OperationKind::MarkArea { area_id, .. } => Some(*area_id),
+                    _ => None,
+                },
                 changes: changes.to_vec(),
                 undone: state.undone.get(&e.operation.id).cloned(),
             })
@@ -89,6 +98,88 @@ pub fn history_json(log_json: &str, participant: i64) -> Result<String, serde_js
     let log: Vec<LogEntry> = serde_json::from_str(log_json)?;
     let state = State::from_log(&log);
     serde_json::to_string(&history(&log, &state, participant))
+}
+
+/// A piece as the browser knows it: street name and geometry (`[lon, lat]` points).
+#[derive(Debug, Clone, Deserialize)]
+pub struct FocusPiece {
+    pub way: i64,
+    pub index: i64,
+    #[serde(default)]
+    pub street: Option<String>,
+    pub geometry: Vec<[f64; 2]>,
+}
+
+/// The part of one street an action touched, for naming and outlining it on the map
+/// (the participant sees "Mellingerstrasse, 40 m", never piece numbers).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FocusSection {
+    /// The street name, `None` for a street without a name.
+    pub street: Option<String>,
+    /// Total length of the pieces, in metres.
+    pub length_m: f64,
+    /// One line per run of neighbouring pieces, as `[lon, lat]` points.
+    pub lines: Vec<Vec<[f64; 2]>>,
+}
+
+/// The street sections an action changed: pieces of the same street name (or, without a
+/// name, of the same way) are one section, neighbouring pieces join into one line, and the
+/// sections are listed longest first. Changes to pieces that are not known are left out.
+#[must_use]
+pub fn focus_sections(changes: &[StatusChange], pieces: &[FocusPiece]) -> Vec<FocusSection> {
+    let known: BTreeMap<(i64, i64), &FocusPiece> =
+        pieces.iter().map(|p| ((p.way, p.index), p)).collect();
+    // Section key: the street name, else the way. Pieces by (way, index) so runs are in order.
+    type Group<'a> = BTreeMap<(i64, i64), &'a FocusPiece>;
+    let mut groups: BTreeMap<(Option<&str>, i64), Group> = BTreeMap::new();
+    for c in changes {
+        if let Some(p) = known.get(&(c.way, c.index)) {
+            let key = match p.street.as_deref() {
+                Some(name) => (Some(name), 0),
+                None => (None, p.way),
+            };
+            groups.entry(key).or_default().insert((p.way, p.index), p);
+        }
+    }
+    let mut sections: Vec<FocusSection> = groups
+        .into_iter()
+        .map(|((street, _), group)| {
+            let mut length_m = 0.0;
+            let mut lines: Vec<Vec<[f64; 2]>> = Vec::new();
+            let mut previous: Option<(i64, i64)> = None;
+            for (&(way, index), piece) in &group {
+                let line: Vec<Coord> = piece
+                    .geometry
+                    .iter()
+                    .map(|&[lon, lat]| Coord { lon, lat })
+                    .collect();
+                length_m += polyline_length_m(&line);
+                let next = previous.is_some_and(|(w, i)| w == way && i + 1 == index);
+                match lines.last_mut() {
+                    Some(last) if next => last.extend(piece.geometry.iter().copied()),
+                    _ => lines.push(piece.geometry.clone()),
+                }
+                previous = Some((way, index));
+            }
+            FocusSection {
+                street: street.map(str::to_owned),
+                length_m,
+                lines,
+            }
+        })
+        .collect();
+    sections.sort_by(|a, b| b.length_m.total_cmp(&a.length_m));
+    sections
+}
+
+/// For the browser: [`focus_sections`] from JSON `[StatusChange]` and `[FocusPiece]`.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+pub fn focus_json(changes_json: &str, pieces_json: &str) -> Result<String, serde_json::Error> {
+    let changes: Vec<StatusChange> = serde_json::from_str(changes_json)?;
+    let pieces: Vec<FocusPiece> = serde_json::from_str(pieces_json)?;
+    serde_json::to_string(&focus_sections(&changes, &pieces))
 }
 
 #[cfg(test)]
@@ -188,6 +279,106 @@ mod tests {
         assert_eq!(out[0]["action"], "mark_collected");
         assert_eq!(out[1]["undone"]["reverted"], 1);
         assert!(history_json("nope", 1).is_err());
+    }
+
+    fn change(way: i64, index: i64) -> StatusChange {
+        StatusChange {
+            way,
+            index,
+            side: None,
+            before: crate::PieceStatus::Open,
+            after: crate::PieceStatus::Collected,
+        }
+    }
+
+    /// A piece of about 10 m going east, starting `index * 10` m from the origin.
+    fn piece(way: i64, index: i64, street: Option<&str>) -> FocusPiece {
+        let step = 10.0 / 111_320.0; // degrees of longitude at the equator, about 10 m
+        FocusPiece {
+            way,
+            index,
+            street: street.map(str::to_owned),
+            geometry: vec![
+                [step * index as f64, way as f64 * 0.001],
+                [step * (index + 1) as f64, way as f64 * 0.001],
+            ],
+        }
+    }
+
+    #[test]
+    fn neighbouring_pieces_are_one_named_section_with_its_length() {
+        let pieces: Vec<_> = (0..5)
+            .map(|i| piece(10, i, Some("Mellingerstrasse")))
+            .collect();
+        let changes = [change(10, 1), change(10, 2), change(10, 3)];
+        let sections = focus_sections(&changes, &pieces);
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].street.as_deref(), Some("Mellingerstrasse"));
+        assert!((sections[0].length_m - 30.0).abs() < 0.5);
+        assert_eq!(sections[0].lines.len(), 1);
+        assert_eq!(sections[0].lines[0].len(), 6); // 3 pieces of 2 points, joined
+    }
+
+    #[test]
+    fn a_gap_makes_two_lines_of_the_same_street() {
+        let pieces: Vec<_> = (0..5).map(|i| piece(10, i, Some("Hauptstrasse"))).collect();
+        let sections = focus_sections(&[change(10, 0), change(10, 3)], &pieces);
+        assert_eq!(sections.len(), 1);
+        assert_eq!(sections[0].lines.len(), 2);
+    }
+
+    #[test]
+    fn two_ways_of_one_street_name_are_one_section_and_streets_are_longest_first() {
+        let mut pieces = vec![piece(10, 0, Some("Bahnweg")), piece(11, 0, Some("Bahnweg"))];
+        pieces.extend((0..3).map(|i| piece(12, i, Some("Dorfstrasse"))));
+        let changes = [
+            change(10, 0),
+            change(11, 0),
+            change(12, 0),
+            change(12, 1),
+            change(12, 2),
+        ];
+        let sections = focus_sections(&changes, &pieces);
+        let names: Vec<_> = sections.iter().map(|s| s.street.as_deref()).collect();
+        assert_eq!(names, [Some("Dorfstrasse"), Some("Bahnweg")]);
+        assert!((sections[1].length_m - 20.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_street_without_a_name_stays_per_way_and_unknown_pieces_are_left_out() {
+        let pieces = vec![piece(10, 0, None), piece(11, 0, None)];
+        let sections = focus_sections(&[change(10, 0), change(11, 0), change(99, 0)], &pieces);
+        assert_eq!(sections.len(), 2);
+        assert!(sections.iter().all(|s| s.street.is_none()));
+    }
+
+    #[test]
+    fn the_focus_bridge_returns_json_and_a_mark_area_entry_names_its_area() {
+        let pieces = serde_json::to_string(&[serde_json::json!({
+            "way": 10, "index": 0, "street": "Bahnweg", "geometry": [[8.0, 47.0], [8.0001, 47.0]]
+        })])
+        .unwrap();
+        let changes = serde_json::to_string(&[change(10, 0)]).unwrap();
+        let out: serde_json::Value =
+            serde_json::from_str(&focus_json(&changes, &pieces).unwrap()).unwrap();
+        assert_eq!(out[0]["street"], "Bahnweg");
+        assert!(focus_json("nope", &pieces).is_err());
+
+        let log = vec![entry(
+            1,
+            "m",
+            1,
+            OperationKind::MarkArea {
+                area_id: 7,
+                pieces: vec![PieceTarget {
+                    way: 10,
+                    index: 0,
+                    side: None,
+                }],
+            },
+        )];
+        let state = State::from_log(&log);
+        assert_eq!(history(&log, &state, 1)[0].area_id, Some(7));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, openTab, readPad, screenOf } from "../helpers";
+import { closeMenu, openMenu, openTab, readPad, screenOf, showOnMap } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -74,7 +74,9 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   expect(await collected(ben)).toBeLessThan(51);
   await openMenu(anna, "history");
   await expect(anna.getByTestId("history-entry")).toHaveCount(1);
-  await closeMenu(anna);
+  await expect(anna.getByTestId("history-streets")).toHaveText("Hauptstrasse, 50 m"); // the range, by street
+  await showOnMap(anna, "Hauptstrasse, 50 m");
+  await openTab(anna, "tools"); // showing it on the map folded the sheet
 
   // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
   // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
@@ -97,11 +99,14 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
 
   // Undoing the selection reverts both streets at once.
   const marked = await collected(anna);
-  await anna.getByTestId("history-open").first().click();
+  await expect(anna.getByTestId("history-streets").first()).toHaveText(/Hauptstrasse, \d+ m · Mittelweg, \d+ m/);
+  await showOnMap(anna, /^Hauptstrasse, \d+ m · Mittelweg, \d+ m$/);
+  await openMenu(anna, "history");
   await anna.getByTestId("undo").first().click();
   await closeMenu(anna);
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeCloseTo(before, 0);
   expect(marked).toBeGreaterThan(before);
+  await openTab(anna, "tools");
   await anna.getByTestId("multi-toggle").uncheck();
 
   // 3. Halves: Kurzgasse piece 0 is a border piece. One half alone, then both together.

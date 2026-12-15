@@ -23,6 +23,8 @@
   import OverflowMenu from "./OverflowMenu.svelte";
   import Ranking from "./Ranking.svelte";
   import History from "./History.svelte";
+  import HistoryFocus from "./HistoryFocus.svelte";
+  import type { Focus } from "./historyFocus";
   import ProgressBar from "./ProgressBar.svelte";
   import MapTools from "./MapTools.svelte";
   import Sheet, { type Snap } from "./Sheet.svelte";
@@ -113,6 +115,8 @@
   let follow = $state(false);
   let runActive = $state(false);
   let streetNames = $state<Record<number, string>>({});
+  // The History shows one action on the big map (outline, fitted view, street names).
+  let focus = $state<Focus | undefined>();
   let progress = $state<Progress | null>(null);
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
   let syncState = $state<SyncState>("online");
@@ -493,6 +497,9 @@
     {/if}
 
     <div class="banners" data-testid="banners">
+      {#if focus}
+        <HistoryFocus map={readyMap} {focus} {padding} onClose={() => (focus = undefined)} />
+      {/if}
       {#if view.closed}
         <p class="banner closed-banner" role="status" data-testid="closed-banner">Geschlossen: nur Ansicht</p>
       {/if}
@@ -635,9 +642,21 @@
   {/if}
 </div>
 
-{#snippet menuContent(id: string)}
+{#snippet menuContent(id: string, close: () => void)}
   {#if id === "history"}
-    <History {log} logState={current} me={view?.me.id ?? 0} closed={view?.closed ?? false} {streetNames} />
+    <History
+      {log}
+      logState={current}
+      me={view?.me.id ?? 0}
+      closed={view?.closed ?? false}
+      pieces={() => marking?.pieces() ?? []}
+      areas={view?.areas ?? []}
+      onFocus={(f) => {
+        focus = f;
+        snap = "peek";
+        close();
+      }}
+    />
   {:else if id === "ranking"}
     <Ranking {token} {session} me={view?.me.id ?? 0} areas={view?.areas ?? []} />
   {:else if id === "about"}

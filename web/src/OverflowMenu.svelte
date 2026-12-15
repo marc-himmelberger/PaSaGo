@@ -2,14 +2,14 @@
   // Overflow menu of the participant page (PRD FR-20, FR-41 follow-ups): the "⋮" button in the top
   // bar. Features that must not clutter the main screen (History, ranking, about the map) add an
   // entry: give `items` an `{id, label}` and render its content in the `content` snippet, which
-  // gets the open entry's id. An entry opens as a page over the map.
+  // gets the open entry's id and a function that closes the page. An entry opens as a page over the map.
   import type { Snippet } from "svelte";
   import { portal } from "./portal";
 
   let {
     items,
     content,
-  }: { items: { id: string; label: string }[]; content: Snippet<[string]> } = $props();
+  }: { items: { id: string; label: string }[]; content: Snippet<[string, () => void]> } = $props();
 
   let menuOpen = $state(false);
   let openId = $state<string | null>(null);
@@ -60,7 +60,7 @@
       </button>
     </div>
     <div class="body">
-      {@render content(openId)}
+      {@render content(openId, () => (openId = null))}
     </div>
   </section>
 {/if}

@@ -81,3 +81,26 @@ export async function closeMenu(page: Page) {
   await page.getByTestId("sheet-close").click();
   await expect(page.getByTestId("sheet-close")).toHaveCount(0);
 }
+
+/**
+ * Shows the first history entry on the map (the history page is open): the page closes, the entry's
+ * streets are named and outlined, the view is fitted to them, and one tap closes the focus again.
+ * `text` is what the card says (string: exact, RegExp: match).
+ */
+export async function showOnMap(page: Page, text: string | RegExp) {
+  await page.getByTestId("history-open").first().click();
+  await expect(page.getByTestId("sheet-history")).toHaveCount(0);
+  const card = page.getByTestId("history-focus");
+  await expect(card).toBeVisible();
+  await expect(page.getByTestId("history-focus-text")).toHaveText(text);
+  await expect(card).not.toContainText("Stück");
+  await expect(card).toHaveAttribute("data-in-view", "true");
+  await expect.poll(async () => Number(await card.getAttribute("data-drawn"))).toBeGreaterThan(0);
+  // The card sits below the top bar and leaves at least 40 % of the window for the map.
+  const box = (await card.boundingBox())!;
+  const hud = (await page.getByTestId("hud").boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(hud.y + hud.height - 1);
+  expect(box.y + box.height).toBeLessThan(page.viewportSize()!.height * 0.6);
+  await page.getByTestId("history-focus-close").click();
+  await expect(card).toHaveCount(0);
+}

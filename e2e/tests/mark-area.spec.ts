@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, openTab, readPad, screenOf } from "../helpers";
+import { closeMenu, openMenu, openTab, readPad, screenOf, showOnMap } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -101,7 +101,9 @@ test("marking a whole area asks how much is still open, marks the rest for every
   const entries = anna.getByTestId("history-entry");
   await expect(entries).toHaveCount(2);
   await expect(entries.first()).toContainText("Gebiet als gesammelt markiert");
-  await entries.first().getByTestId("history-open").click();
+  // Showing it outlines the area and fits the map to it.
+  await showOnMap(anna, /^Gebiet «Nord», /);
+  await openMenu(anna, "history");
   await entries.first().getByTestId("undo").click();
   await expect.poll(() => measure(ben, "Nord", "open"), { timeout: 10_000 }).toBeCloseTo(nordOpen, 3);
   expect(await measure(ben, "Nord", "collected")).toBeCloseTo(nordCollected, 3);
