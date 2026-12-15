@@ -46,6 +46,8 @@
     const m = map;
     const box = focusBounds(focus);
     if (!m || !box) return;
+    // Closing the focus brings back the view the participant had.
+    const before = { center: m.getCenter(), zoom: m.getZoom() };
     const cardH = card?.getBoundingClientRect().height ?? 90;
     m.fitBounds(box, {
       padding: { top: Math.max(padding.top, 0) + cardH + 16, bottom: Math.max(padding.bottom - padding.top, 0) + 24, left: padding.left + 24, right: 24 },
@@ -58,7 +60,10 @@
       inView = view.contains(box[0]) && view.contains(box[1]);
     };
     m.once("idle", measure);
-    return () => void m.off("idle", measure);
+    return () => {
+      m.off("idle", measure);
+      m.jumpTo(before);
+    };
   });
 
   const total = $derived(focus.sections.reduce((sum, s) => sum + s.length_m, 0));

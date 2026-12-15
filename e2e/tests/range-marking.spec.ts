@@ -106,6 +106,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await closeMenu(anna);
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeCloseTo(before, 0);
   expect(marked).toBeGreaterThan(before);
+  await openTab(anna, "tools");
   await anna.getByTestId("multi-toggle").uncheck();
 
   // 3. Halves: Kurzgasse piece 0 is a border piece. One half alone, then both together.
