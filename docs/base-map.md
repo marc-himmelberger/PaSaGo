@@ -32,7 +32,19 @@ Demo municipality: `tiles/build-demo.sh` (Docker and Python 3) converts `crates/
 4. Tilemaker (Docker, `tiles/config.json`, `tiles/process.lua`, the same profile as for the fictional tiles) writes `local/tiles/<name>.pmtiles`.
 5. The demo server starts with `PASAGO_DEMO=1`, `PASAGO_DB=local/pasago.sqlite`, `PASAGO_TILES_DIR=local/tiles`, `PASAGO_DEMO_MUNICIPALITY=<name>`, the demo page `web/dist-demo` and an admin password that is generated into `local/admin-password` (never committed).
 
-With a database that has real data, `POST /api/demo/collections` makes the demo collection on that municipality (selected by `PASAGO_DEMO_MUNICIPALITY`, else the fictional Musterhausen if present, else the first municipality): four default areas (north-west, north-east, south-west, south-east) over the bounding box of the streets, and a collection point on the street nearest to the middle. The response carries `collection_point` and `simulator_start` (null for Musterhausen); `/#demo` hands the latter to the simulator as its start (`&start=lon,lat`), and the map centre is the collection point as always. `GET /api/demo/info` names the municipality for the start page. Without local data nothing changes: the in-memory Musterhausen is used.
+With a database that has real data, `POST /api/demo/collections` makes the demo collection on that municipality (selected by `PASAGO_DEMO_MUNICIPALITY`, else the fictional Musterhausen if present, else the first municipality): an area layout made from the data (see below) and a collection point (see below). The response carries `collection_point` and `simulator_start` (null for Musterhausen); `/#demo` hands the latter to the simulator as its start (`&start=lon,lat`), and the map centre is the collection point as always. `GET /api/demo/info` names the municipality for the start page. Without local data nothing changes: the in-memory Musterhausen is used.
+
+### Area layout of the local demo
+
+The layout is derived at demo-collection time from the imported street data by street name; nothing about it is committed (`server::demo::BORDER_STREETS`, `domain::border_layout`):
+
+- Mellingerstrasse and Bremgartenstrasse are the border streets. Where they meet (the closest pair of their vertices, at most 150 m apart, the roundabout) the two streets divide the surroundings into four sectors. Each sector is an area: Südwest, Nordost, Südost, Nordwest (in this order). The streets must cross at an angle of at least 20 degrees.
+- The collection point is the roundabout, and the simulator starts there.
+- Every piece of the two streets that lies within 150 m of its street's straight line through the roundabout is a border piece (PRD FR-4): its left half goes to the area on its left, its right half to the area on its right, so collecting along it exercises the half rules (FR-23). Another stretch of a same-named street further away (e.g. in a neighbouring village) is a normal piece. All other pieces belong to the area whose polygon holds their midpoint (FR-3).
+- If the data lacks one of the streets, or they do not meet within 150 m or run nearly parallel, the demo falls back to four quadrants of the street extent (Nordwest, Nordost, Südwest, Südost), the collection point is the street vertex nearest to the middle, and the area layout is named "Demo-Gebietsaufteilung (Viertel, Grenzstrassen nicht gefunden)". The response of `POST /api/demo/collections` carries `layout` (`border_streets`, `quadrants` or `strips`), and the server writes the counts to its log (stderr).
+- The fictional Musterhausen keeps its three strips (its fixture and e2e tests do not change).
+
+On the real Niederrohrdorf data (street data version 1, about 2600 pieces) this gives: Südwest 786, Nordost 515, Südost 682 and Nordwest 419 whole pieces, and 198 border pieces with halves: 113 of Mellingerstrasse (Nordwest / Südwest) and 85 of Bremgartenstrasse (Südost / Südwest). Both streets leave the roundabout on one side only, so Nordost has no border piece.
 
 ### Licence of the data (ODbL)
 

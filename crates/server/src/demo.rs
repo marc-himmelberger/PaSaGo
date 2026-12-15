@@ -161,7 +161,13 @@ async fn create_collection(
         .create_layout(municipality.id, "Demo-Gebietsaufteilung", None)
         .map_err(internal)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    let point = add_demo_areas(&mut store, &layout, &municipality).map_err(internal)?;
+    let made =
+        add_demo_areas(&mut store, &layout, &municipality, BORDER_STREETS).map_err(internal)?;
+    store
+        .rename_layout(layout.id, made.kind.layout_name())
+        .map_err(internal)?;
+    eprintln!("demo layout: {:?}", made.kind);
+    let point = made.point;
     match store
         .create_collection(layout.id, &day, point, &crate::token::random_hex())
         .map_err(internal)?
@@ -175,6 +181,11 @@ async fn create_collection(
                 "collection_point": { "lon": c.collection_point.lon, "lat": c.collection_point.lat },
                 // Where the simulated vehicle starts; `null`: the simulator's own default, which
                 // is the south end of Hauptstrasse in Musterhausen.
+                "layout": match made.kind {
+                    LayoutKind::Strips => "strips",
+                    LayoutKind::BorderStreets { .. } => "border_streets",
+                    LayoutKind::Quadrants => "quadrants",
+                },
                 "simulator_start": point
                     .map(|p| json!({ "lon": p.lon, "lat": p.lat })),
             })),
@@ -254,27 +265,134 @@ fn add_default_areas(
     Ok(())
 }
 
+/// The two streets that border the areas of the Niederrohrdorf demo. They are found by name in
+/// the imported street data at seed time; nothing about them is committed.
+pub const BORDER_STREETS: [&str; 2] = ["Mellingerstrasse", "Bremgartenstrasse"];
+
+/// How the areas of a demo collection were made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayoutKind {
+    /// The fictional Musterhausen: three strips.
+    Strips,
+    /// Four areas around the roundabout of the border streets, with halves on their pieces.
+    BorderStreets {
+        /// Pieces per area (whole), in the order of the areas.
+        whole: Vec<usize>,
+        /// Border pieces with halves.
+        border: usize,
+    },
+    /// The border streets are missing in the data: four quadrants of the street extent.
+    Quadrants,
+}
+
+/// What [`add_demo_areas`] made.
+#[derive(Debug)]
+pub struct DemoAreas {
+    /// The collection point; `None`: the default one.
+    pub point: Option<Coord>,
+    pub kind: LayoutKind,
+}
+
 /// Areas of a demo collection, and its collection point. The fictional Musterhausen gets three
-/// strips ([`add_default_areas`], collection point: the default); any other municipality (local
-/// data) gets four quadrants of its street extent, and the collection point at the street
-/// nearest to the middle.
-fn add_demo_areas(
+/// strips ([`add_default_areas`], collection point: the default). Any other municipality (local
+/// data) gets, if it has the `border` streets, four areas around where they meet and halves on
+/// their pieces ([`add_border_areas`]), otherwise four quadrants of its street extent. The
+/// collection point is the street vertex nearest to the middle (the roundabout for border streets).
+///
+/// # Errors
+/// On database errors.
+pub fn add_demo_areas(
     store: &mut Store,
     layout: &crate::store::AreaLayout,
     municipality: &Municipality,
-) -> Result<Option<Coord>, crate::store::StoreError> {
+    border: [&str; 2],
+) -> Result<DemoAreas, crate::store::StoreError> {
     if municipality.osm_relation_id == DEMO_RELATION_ID {
         add_default_areas(store, layout)?;
-        return Ok(None);
+        return Ok(DemoAreas {
+            point: None,
+            kind: LayoutKind::Strips,
+        });
+    }
+    if let Some(done) = add_border_areas(store, layout, border)? {
+        return Ok(done);
     }
     let pieces = store.pieces(layout.version_id)?;
     let Some((min, max, nearest)) = extent(&pieces) else {
-        return Ok(None);
+        return Ok(DemoAreas {
+            point: None,
+            kind: LayoutKind::Quadrants,
+        });
     };
     for (name, polygon) in quadrants(min, max) {
         store.create_area(layout.id, name, &polygon)?;
     }
-    Ok(Some(nearest))
+    Ok(DemoAreas {
+        point: Some(nearest),
+        kind: LayoutKind::Quadrants,
+    })
+}
+
+/// The layout around the roundabout of two border streets (issue 28): one area per sector, whole
+/// pieces by polygon, and the pieces of the two streets as border pieces with a half per side
+/// (PRD FR-4). `None` if the data lacks the streets or they do not cross near each other.
+fn add_border_areas(
+    store: &mut Store,
+    layout: &crate::store::AreaLayout,
+    border: [&str; 2],
+) -> Result<Option<DemoAreas>, crate::store::StoreError> {
+    use domain::border_layout::{PieceGeometry, border_layout};
+    let pieces = store.pieces(layout.version_id)?;
+    let geometry: Vec<_> = pieces
+        .iter()
+        .map(|p| PieceGeometry {
+            street_name: p.street_name.as_deref(),
+            geometry: &p.geometry,
+        })
+        .collect();
+    let Some(found) = border_layout(&geometry, border) else {
+        return Ok(None);
+    };
+    let mut area_ids = Vec::new();
+    for (name, polygon) in &found.areas {
+        let Some(area) = store.create_area(layout.id, name, polygon)? else {
+            return Ok(None);
+        };
+        area_ids.push(area.id);
+    }
+    for h in &found.halves {
+        let piece = &pieces[h.piece];
+        store.set_piece_halves(
+            layout.id,
+            piece.osm_way_id,
+            piece.index,
+            [
+                (domain::Side::Left, Some(area_ids[h.left])),
+                (domain::Side::Right, Some(area_ids[h.right])),
+            ],
+        )?;
+    }
+    let mut whole = Vec::new();
+    for id in &area_ids {
+        whole.push(usize::try_from(store.area_piece_count(*id)?).unwrap_or(0));
+    }
+    Ok(Some(DemoAreas {
+        point: Some(found.roundabout),
+        kind: LayoutKind::BorderStreets {
+            whole,
+            border: found.halves.len(),
+        },
+    }))
+}
+
+impl LayoutKind {
+    /// The name of the area layout; it tells the admin which layout the demo fell back to.
+    fn layout_name(&self) -> &'static str {
+        match self {
+            Self::Strips | Self::BorderStreets { .. } => "Demo-Gebietsaufteilung",
+            Self::Quadrants => "Demo-Gebietsaufteilung (Viertel, Grenzstrassen nicht gefunden)",
+        }
+    }
 }
 
 /// `POST /demo/collections` (`{day?}`): a demo collection with a join link, and `GET /demo/info`.
@@ -331,5 +449,83 @@ mod tests {
         for status in PieceStatus::ALL {
             assert!(statuses.contains(&status), "{status:?} missing");
         }
+    }
+
+    /// Fictional streets: Hauptstrasse west-east, Bahnhofstrasse south-north, crossing at
+    /// (47.0, 8.0), and a Gartenweg in the north-east.
+    struct Crossing;
+    impl StreetSource for Crossing {
+        fn fetch_streets(&self, _: i64) -> Result<Vec<crate::import::SourceStreet>, ImportError> {
+            let way = |id, name: &str, a: (f64, f64), b: (f64, f64)| crate::import::SourceStreet {
+                osm_way_id: id,
+                name: Some(name.to_owned()),
+                geometry: vec![Coord { lon: a.0, lat: a.1 }, Coord { lon: b.0, lat: b.1 }],
+            };
+            Ok(vec![
+                way(1, "Hauptstrasse", (7.997, 47.0), (8.0, 47.0)),
+                way(2, "Hauptstrasse", (8.0, 47.0), (8.003, 47.0)),
+                way(3, "Bahnhofstrasse", (8.0, 46.997), (8.0, 47.0)),
+                way(4, "Bahnhofstrasse", (8.0, 47.0), (8.0, 47.003)),
+                way(5, "Gartenweg", (8.001, 47.001), (8.002, 47.001)),
+                way(6, "Seeweg", (7.998, 46.998), (7.998, 46.999)),
+            ])
+        }
+    }
+
+    fn local_layout(border: [&str; 2]) -> (Store, DemoAreas, i64) {
+        let mut store = Store::open_in_memory().unwrap();
+        let reference = MunicipalityRef {
+            osm_relation_id: 7,
+            name: "Beispielstadt".to_owned(),
+        };
+        import_municipality(&mut store, &Crossing, &reference).unwrap();
+        let municipality = store.municipalities().unwrap().remove(0);
+        let layout = store
+            .create_layout(municipality.id, "Demo", None)
+            .unwrap()
+            .unwrap();
+        let made = add_demo_areas(&mut store, &layout, &municipality, border).unwrap();
+        (store, made, layout.id)
+    }
+
+    #[test]
+    fn border_streets_make_four_areas_with_halves_on_their_pieces() {
+        let (store, made, layout) = local_layout(["Hauptstrasse", "Bahnhofstrasse"]);
+        let areas = store.areas(layout).unwrap();
+        let names: Vec<_> = areas.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(names, ["Südwest", "Nordost", "Südost", "Nordwest"]);
+        let LayoutKind::BorderStreets { whole, border } = made.kind else {
+            panic!("expected the border street layout");
+        };
+        // Every piece of the two streets has halves in two areas; Gartenweg is whole in Nordost,
+        // Seeweg whole in Südwest.
+        assert!(border > 0);
+        assert_eq!(
+            whole,
+            [11, 8, 0, 0],
+            "Seeweg and Gartenweg pieces (about 10 m each)"
+        );
+        let details = store.layout_piece_details(layout).unwrap().unwrap();
+        for d in details {
+            let name = d.piece.street_name.as_deref().unwrap();
+            let on_border = name == "Hauptstrasse" || name == "Bahnhofstrasse";
+            let halves = matches!(
+                d.assignment,
+                domain::PieceAssignment::Halves { left: Some(l), right: Some(r) } if l != r
+            );
+            assert_eq!(halves, on_border, "{name}");
+        }
+        assert!(made.point.is_some());
+    }
+
+    #[test]
+    fn missing_border_streets_fall_back_to_quadrants() {
+        let (store, made, layout) = local_layout(["Mellingerstrasse", "Bremgartenstrasse"]);
+        assert_eq!(made.kind, LayoutKind::Quadrants);
+        assert_eq!(store.areas(layout).unwrap().len(), 4);
+        assert!(
+            made.kind.layout_name().contains("nicht gefunden"),
+            "the layout name says that the fallback was used"
+        );
     }
 }
