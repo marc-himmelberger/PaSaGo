@@ -5,6 +5,7 @@ import init, {
   collected_areas,
   derive_state_with_pending,
   history,
+  history_focus,
   piece_lengths,
   queue_front,
   queue_pop_front,
@@ -32,6 +33,8 @@ export async function loadDomain(): Promise<{
   deriveStateWithPending: (logJson: string, queueJson: string, author: number) => string;
   /** The History of a participant from a log (see `domain::history`). */
   history: (logJson: string, participant: number) => string;
+  /** The street sections an action changed, named and measured (see `domain::history::focus_sections`): the action's changes and the pieces (with `street`, `geometry`) as JSON; `[{street, length_m, lines}]` out. */
+  historyFocus: (changesJson: string, piecesJson: string) => string;
   /** The areas each vehicle collected in, `{vehicleId: areaId[]}` as JSON (see `domain::own_areas`): log, pieces. */
   collectedAreas: (logJson: string, piecesJson: string) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
@@ -69,6 +72,7 @@ export async function loadDomain(): Promise<{
     deriveState: derive_state,
     deriveStateWithPending: derive_state_with_pending,
     history,
+    historyFocus: history_focus,
     collectedAreas: collected_areas,
     tapTargets: tap_targets,
     chooseTap: choose_tap,

@@ -227,6 +227,17 @@ pub fn history(log_json: &str, participant: f64) -> Result<String, JsError> {
     domain::history::history_json(log_json, participant).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The street sections an action changed (see `domain::history::focus_sections`): the
+/// action's changes and the collection's pieces (with street names) as JSON; returns
+/// `[{street, length_m, lines}]` as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn history_focus(changes_json: &str, pieces_json: &str) -> Result<String, JsError> {
+    domain::history::focus_json(changes_json, pieces_json).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// How many halves of the targeted pieces a marking would change (see
 /// `domain::oplog::halves_to_change_json`): 0 means "nothing to do".
 ///
