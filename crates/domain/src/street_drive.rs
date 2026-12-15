@@ -10,8 +10,17 @@ use crate::Coord;
 const METRES_PER_DEGREE: f64 = 111_320.0;
 /// Safety bound for one move across many tiny pieces.
 const MAX_STEPS: usize = 10_000;
+/// A turn key pressed this far before a junction (or held less) is forgotten.
+const TURN_MEMORY_M: f64 = 60.0;
+/// A branch at least this far from straight on counts as a turn, not as a bend.
+const TURN_MIN_ANGLE: f64 = 20.0 * std::f64::consts::PI / 180.0;
 
 type Point = [f64; 2];
+
+fn node_key(c: Coord) -> (i64, i64) {
+    #[allow(clippy::cast_possible_truncation)]
+    ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64)
+}
 
 #[derive(Debug, Clone)]
 struct Edge {
@@ -41,6 +50,11 @@ pub struct StreetFollower {
     /// Per node: the edge ends that meet there, as `(edge, end)` with `end` 0 (first point) or 1.
     nodes: Vec<Vec<(usize, usize)>>,
     spot: Option<Spot>,
+    /// The last turn key (-1 A, 1 D) not yet used at a junction: a key pressed a moment too
+    /// early or late still counts, like an indicator.
+    pending_turn: i8,
+    /// Distance driven since the pending turn was last pressed.
+    turn_age_m: f64,
 }
 
 impl StreetFollower {
@@ -54,39 +68,70 @@ impl StreetFollower {
             .next()
             .copied()
             .unwrap_or(Coord { lon: 0.0, lat: 0.0 });
+        // Every geometry without repeated consecutive points.
+        let lines: Vec<Vec<Coord>> = geometries
+            .iter()
+            .map(|g| {
+                let mut line: Vec<Coord> = Vec::with_capacity(g.len());
+                for &c in g {
+                    if line.last().is_none_or(|&l| node_key(l) != node_key(c)) {
+                        line.push(c);
+                    }
+                }
+                line
+            })
+            .filter(|g| g.len() >= 2)
+            .collect();
+        // A vertex used by two or more geometries (or twice by one) is a junction, also where it
+        // lies in the middle of a piece: pieces cut a street at fixed lengths, not at junctions.
+        let mut uses: HashMap<(i64, i64), usize> = HashMap::new();
+        for line in &lines {
+            for &c in line {
+                *uses.entry(node_key(c)).or_insert(0) += 1;
+            }
+        }
         let mut node_ids: HashMap<(i64, i64), usize> = HashMap::new();
         let mut nodes: Vec<Vec<(usize, usize)>> = Vec::new();
         let mut edges = Vec::new();
-        for geometry in geometries.iter().filter(|g| g.len() >= 2) {
-            let points: Vec<Point> = geometry.iter().map(|&c| project(origin, c)).collect();
-            let mut cumulative = vec![0.0];
-            for w in points.windows(2) {
-                cumulative.push(cumulative[cumulative.len() - 1] + dist(w[0], w[1]));
-            }
-            let index = edges.len();
-            let mut ends = [0, 0];
-            for (end, c) in [(0, geometry[0]), (1, geometry[geometry.len() - 1])] {
-                #[allow(clippy::cast_possible_truncation)]
-                let key = ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64);
-                let id = *node_ids.entry(key).or_insert_with(|| {
-                    nodes.push(Vec::new());
-                    nodes.len() - 1
+        for line in &lines {
+            let last = line.len() - 1;
+            let mut start = 0;
+            for i in 1..=last {
+                if i < last && uses[&node_key(line[i])] < 2 {
+                    continue;
+                }
+                let geometry = &line[start..=i];
+                start = i;
+                let points: Vec<Point> = geometry.iter().map(|&c| project(origin, c)).collect();
+                let mut cumulative = vec![0.0];
+                for w in points.windows(2) {
+                    cumulative.push(cumulative[cumulative.len() - 1] + dist(w[0], w[1]));
+                }
+                let index = edges.len();
+                let mut ends = [0, 0];
+                for (end, c) in [(0, geometry[0]), (1, geometry[geometry.len() - 1])] {
+                    let id = *node_ids.entry(node_key(c)).or_insert_with(|| {
+                        nodes.push(Vec::new());
+                        nodes.len() - 1
+                    });
+                    nodes[id].push((index, end));
+                    ends[end] = id;
+                }
+                edges.push(Edge {
+                    length_m: cumulative[cumulative.len() - 1],
+                    points,
+                    cumulative,
+                    ends,
                 });
-                nodes[id].push((index, end));
-                ends[end] = id;
             }
-            edges.push(Edge {
-                length_m: cumulative[cumulative.len() - 1],
-                points,
-                cumulative,
-                ends,
-            });
         }
         Self {
             origin,
             edges,
             nodes,
             spot: None,
+            pending_turn: 0,
+            turn_age_m: 0.0,
         }
     }
 
@@ -148,6 +193,10 @@ impl StreetFollower {
         let forward = forward.signum();
         let turn = turn.signum();
         let Some(mut spot) = self.spot else { return };
+        if turn != 0 {
+            self.pending_turn = turn;
+            self.turn_age_m = 0.0;
+        }
         if forward == 0 || !distance_m.is_finite() || distance_m <= 0.0 {
             return;
         }
@@ -169,10 +218,14 @@ impl StreetFollower {
             remaining -= room;
             let arrival = arrival_vector(edge, dir);
             let Some((next, next_end)) =
-                self.branch(edge.ends[end], (spot.edge, end), arrival, turn)
+                self.branch(edge.ends[end], (spot.edge, end), arrival, self.pending_turn)
             else {
                 break;
             };
+            // Only a real junction uses the turn; the ends of pieces are not.
+            if self.nodes[edge.ends[end]].len() >= 3 {
+                self.pending_turn = 0;
+            }
             let enter_dir: i8 = if next_end == 0 { 1 } else { -1 };
             spot = Spot {
                 edge: next,
@@ -185,6 +238,10 @@ impl StreetFollower {
             };
         }
         self.spot = Some(spot);
+        self.turn_age_m += distance_m;
+        if self.turn_age_m > TURN_MEMORY_M {
+            self.pending_turn = 0;
+        }
     }
 
     /// The edge end to continue on at `node`, arriving over `from` with travel vector `arrival`.
@@ -195,7 +252,7 @@ impl StreetFollower {
         arrival: Point,
         turn: i8,
     ) -> Option<(usize, usize)> {
-        let mut best: Option<(f64, (usize, usize))> = None;
+        let mut options: Vec<(f64, (usize, usize))> = Vec::new();
         for &(edge, end) in &self.nodes[node] {
             if (edge, end) == from {
                 continue;
@@ -204,16 +261,27 @@ impl StreetFollower {
             // Positive: to the left of the travel direction.
             let angle = (arrival[0] * leaving[1] - arrival[1] * leaving[0])
                 .atan2(arrival[0] * leaving[0] + arrival[1] * leaving[1]);
-            let score = match turn {
-                t if t < 0 => -angle,
-                t if t > 0 => angle,
-                _ => angle.abs(),
-            };
-            if best.is_none_or(|(b, _)| score < b) {
-                best = Some((score, (edge, end)));
+            options.push((angle, (edge, end)));
+        }
+        let by = |score: &dyn Fn(f64) -> f64, keep: &dyn Fn(f64) -> bool| {
+            options
+                .iter()
+                .filter(|(a, _)| keep(*a))
+                .min_by(|x, y| score(x.0).total_cmp(&score(y.0)))
+                .map(|&(_, e)| e)
+        };
+        if turn != 0 {
+            // A is left (positive angle), D right.
+            let side = -f64::from(turn);
+            let on_side = |a: f64| a * side > 0.0;
+            // A real turn if there is one on that side, else the gentle bend that way.
+            let turned = by(&|a| a.abs(), &|a| on_side(a) && a.abs() >= TURN_MIN_ANGLE)
+                .or_else(|| by(&|a| -a.abs(), &|a| on_side(a)));
+            if turned.is_some() {
+                return turned;
             }
         }
-        best.map(|(_, e)| e)
+        by(&f64::abs, &|_| true)
     }
 }
 
@@ -422,6 +490,107 @@ mod tests {
         // Right turn: the east-leaving branch although its last segment runs west.
         f.drive(1, 1, 111.32 + 50.0);
         assert!(f.position().unwrap().0 > LON);
+    }
+
+    /// One long piece going north through (0,1), a side street ending at its middle vertex.
+    fn t_junction() -> StreetFollower {
+        StreetFollower::new(&[
+            vec![c(0.0, 0.0), c(0.0, 1.0), c(0.0, 2.0)],
+            vec![c(1.0, 1.0), c(0.0, 1.0)],
+        ])
+    }
+
+    #[test]
+    fn a_street_ending_at_a_middle_vertex_of_a_piece_is_a_junction() {
+        let mut f = started(t_junction());
+        f.drive(1, 1, 111.32 + 50.0);
+        let (lon, lat) = f.position().unwrap();
+        assert!(lon > LON, "D did not turn east into the side street");
+        assert!((lat - (LAT + STEP)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_crossing_inside_two_pieces_is_a_junction() {
+        let mut f = StreetFollower::new(&[
+            vec![c(0.0, 0.0), c(0.0, 1.0), c(0.0, 2.0)],
+            vec![c(-1.0, 1.0), c(0.0, 1.0), c(1.0, 1.0)],
+        ]);
+        assert!(f.place(LON, LAT));
+        f.drive(1, -1, 111.32 + 50.0);
+        assert!(f.position().unwrap().0 < LON, "A did not turn west");
+    }
+
+    #[test]
+    fn a_turn_key_pressed_shortly_before_the_junction_still_turns() {
+        let mut f = started(t_junction());
+        f.drive(1, 0, 100.0);
+        // The key is held only after most of the way; the next junction takes it.
+        f.drive(1, 1, 5.0);
+        f.drive(1, 0, 50.0);
+        assert!(
+            f.position().unwrap().0 > LON,
+            "the pressed turn was forgotten"
+        );
+    }
+
+    #[test]
+    fn a_turn_to_the_other_side_replaces_a_pending_one_and_straight_on_is_kept_without_one() {
+        let mut f = started(t_junction());
+        f.drive(1, 1, 5.0);
+        f.drive(1, -1, 5.0);
+        // Left is not offered here: straight on.
+        f.drive(1, 0, 120.0);
+        let (lon, lat) = f.position().unwrap();
+        assert!((lon - LON).abs() < 1e-9 && lat > LAT + STEP);
+    }
+
+    #[test]
+    fn a_turn_key_picks_the_side_even_when_a_gentle_bend_is_straighter() {
+        // The street bends slightly left; the side street goes right. D must take the side street,
+        // A the bend.
+        let build = || {
+            started(StreetFollower::new(&[
+                vec![c(0.0, 0.0), c(0.0, 1.0)],
+                vec![c(0.0, 1.0), c(-0.1, 2.0)],
+                vec![c(0.0, 1.0), c(1.0, 1.0)],
+            ]))
+        };
+        let mut right = build();
+        right.drive(1, 1, 111.32 + 50.0);
+        assert!(right.position().unwrap().0 > LON);
+        let mut left = build();
+        left.drive(1, -1, 111.32 + 50.0);
+        assert!(left.position().unwrap().0 < LON);
+        assert!(left.position().unwrap().1 > LAT + STEP);
+    }
+
+    #[test]
+    fn a_turn_key_tapped_while_standing_counts_at_the_next_junction() {
+        let mut f = started(t_junction());
+        f.drive(1, 0, 90.0);
+        f.drive(0, 1, 2.5);
+        f.drive(1, 0, 40.0);
+        assert!(
+            f.position().unwrap().0 > LON,
+            "the tapped turn was forgotten"
+        );
+    }
+
+    #[test]
+    fn a_turn_key_is_not_used_up_at_the_ends_of_pieces() {
+        // The side street is 55 m on; the street is cut into pieces of 11 m before.
+        let pieces: Vec<Vec<Coord>> = (0..11)
+            .map(|i| vec![c(0.0, f64::from(i) * 0.1), c(0.0, f64::from(i + 1) * 0.1)])
+            .collect();
+        let mut all = pieces;
+        all.push(vec![c(0.0, 0.5), c(1.0, 0.5)]);
+        let mut f = started(StreetFollower::new(&all));
+        f.drive(1, 1, 20.0);
+        f.drive(1, 0, 40.0);
+        assert!(
+            f.position().unwrap().0 > LON,
+            "the turn was used up on a piece end"
+        );
     }
 
     #[test]

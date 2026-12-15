@@ -21,9 +21,9 @@ declare global {
 }
 
 /** One area around Hauptstrasse (way 1001, lon 8.0, 100 m north from lat 47.0). */
-async function collection(request: APIRequestContext, day: string) {
+async function collection(request: APIRequestContext, day: string, municipality = 1) {
   const layout = await (
-    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: `Strasse ${day}` } })
+    await request.post(`/api/admin/municipalities/${municipality}/layouts`, { headers: AUTH, data: { name: `Strasse ${day}` } })
   ).json();
   await request.post(`/api/admin/layouts/${layout.id}/areas`, {
     headers: AUTH,
@@ -88,6 +88,81 @@ test("W follows the street from beside it and marks it; the free mode leaves the
   await page.keyboard.press("f");
   await page.evaluate(() => window.pasagoScript.drive([{ ticks: 1 }]));
   expect((await page.evaluate(() => window.pasagoScript.truePosition()))![0]).toBeCloseTo(8.0, 6);
+});
+
+// Regression (issue #28): turning at a junction did not work on real data, because the pieces
+// of a street are cut by length and a side street ends in the middle of a piece, not at a piece
+// end. Querstrasse (way 1101, lat 47.0006, from lon 8.0014 east to 8.0026) has a side street,
+// Stichweg (way 1102), ending at its middle vertex (lon 8.002, 45 m from the start); Stichweg
+// runs 33 m north.
+async function onQuerstrasse(page: Page, request: APIRequestContext, day: string, team: string) {
+  // The fictional municipality Kreuzhausen (relation 626262, served by the Overpass stub).
+  const list = async (): Promise<{ id: number; name: string }[]> =>
+    (await request.get("/api/admin/municipalities", { headers: AUTH })).json();
+  let m = (await list()).find((x) => x.name === "Kreuzhausen");
+  if (!m) {
+    // The other test may create it at the same moment: then it is in the list afterwards.
+    await request.post("/api/admin/municipalities", { headers: AUTH, data: { osm_relation_id: 626262, name: "Kreuzhausen" } });
+    m = (await list()).find((x) => x.name === "Kreuzhausen")!;
+    await request.post(`/api/admin/municipalities/${m.id}/import`, { headers: AUTH });
+  }
+  const c = await collection(request, day, m.id);
+  await joined(page, c.joinPath, "?simulator=5&noise=0&manual=1&start=8.0014,47.0006", team);
+  await sharePosition(page);
+  await page.getByTestId("run-start").click();
+  await expect(page.getByTestId("run-stop")).toBeVisible();
+  return c;
+}
+const position = (page: Page) => page.evaluate(() => window.pasagoScript.truePosition());
+
+test("A at a junction in the middle of a piece turns into the side street, and marks the street before it", async ({
+  request,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const c = await onQuerstrasse(page, request, "2027-09-03", "Abbieger");
+  // Heading east, A is left: north into Stichweg (the junction is 45 m on, then 55 m more).
+  await page.evaluate(() => window.pasagoScript.drive([{ keys: "wa", ticks: 20 }]));
+  const [lon, lat] = (await position(page))!;
+  expect(lon).toBeCloseTo(8.002, 6);
+  expect(lat).toBeGreaterThan(47.0006 + 0.0002);
+  // Stichweg ends at lat 47.0009: the vehicle stops at the dead end.
+  expect(lat).toBeLessThanOrEqual(47.0009 + 1e-7);
+  // Querstrasse up to the junction counts as driven.
+  await expect.poll(() => collectedOf(page, c.token, 1101), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+
+  // S backs down Stichweg; D then turns right as seen from the travel direction (south): west.
+  await page.evaluate(() => window.pasagoScript.drive([{ keys: "sd", ticks: 30 }]));
+  const back = (await position(page))!;
+  expect(back[1]).toBeCloseTo(47.0006, 6);
+  expect(back[0]).toBeLessThan(8.002 - 0.0001);
+});
+
+test("W continues straight at a junction without steering, a turn key pressed a moment early still counts", async ({
+  request,
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await onQuerstrasse(page, request, "2027-09-04", "Geradeaus");
+  await page.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 20 }]));
+  const [lon, lat] = (await position(page))!;
+  expect(lat).toBeCloseTo(47.0006, 6);
+  // Querstrasse ends at lon 8.0026 (dead end).
+  expect(lon).toBeCloseTo(8.0026, 5);
+
+  // Back to the start, then A released 10 m before the junction: the junction still turns.
+  await page.evaluate(() => window.pasagoScript.drive([{ keys: "s", ticks: 40 }]));
+  expect((await position(page))![0]).toBeCloseTo(8.0014, 5);
+  await page.evaluate(() =>
+    window.pasagoScript.drive([
+      { keys: "w", ticks: 7 },
+      { keys: "a", ticks: 1 },
+      { keys: "w", ticks: 8 },
+    ]),
+  );
+  const [lon2, lat2] = (await position(page))!;
+  expect(lon2).toBeCloseTo(8.002, 6);
+  expect(lat2).toBeGreaterThan(47.0006 + 0.0001);
 });
 
 test("the marker shows the exact position with the label beside it, and noisy fixes are blue dots", async ({

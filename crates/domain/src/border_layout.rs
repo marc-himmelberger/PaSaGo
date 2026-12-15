@@ -1,7 +1,8 @@
 //! Area layout from two border streets that meet at a roundabout (issue 28, part 5).
 //!
 //! The two streets divide the surroundings of the roundabout into four sectors; each becomes an
-//! area. Pieces of the border streets are Border Pieces: their halves go to the areas on their
+//! area. The boundary follows the streets as they run (over their connected pieces); only where
+//! a street has no piece on one side of the roundabout it continues straight. Pieces of the border streets are Border Pieces: their halves go to the areas on their
 //! left and right (PRD FR-4). Pure geometry, no I/O.
 
 use crate::Coord;
@@ -39,9 +40,6 @@ const MAX_MEETING_DISTANCE_M: f64 = 150.0;
 const DIRECTION_RADIUS_M: f64 = 600.0;
 /// The streets must cross at an angle of at least this many degrees.
 const MIN_CROSSING_DEG: f64 = 20.0;
-/// A piece of a border street further than this from the line of its street (it is another
-/// stretch of a street with the same name) is no border piece.
-const MAX_OFF_LINE_M: f64 = 150.0;
 const M_PER_DEG: f64 = 111_320.0;
 
 /// Local metric plane around the roundabout.
@@ -137,18 +135,26 @@ pub fn border_layout(pieces: &[PieceGeometry], streets: [&str; 2]) -> Option<Bor
     }
 
     // Four rays from the roundabout, sorted by angle; sector i lies between ray i and i + 1.
+    // A ray is one half of a border street's line: `side` 1 along its direction, -1 against.
     let tau = std::f64::consts::TAU;
-    let mut rays: Vec<f64> = [
-        angle_a,
-        angle_a + std::f64::consts::PI,
-        angle_b,
-        angle_b + std::f64::consts::PI,
-    ]
-    .iter()
-    .map(|a| a.rem_euclid(tau))
-    .collect();
-    rays.sort_by(f64::total_cmp);
-    // Reach far beyond every street vertex, so the triangles cover the whole municipality.
+    let mut rays: Vec<Ray> = [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)]
+        .iter()
+        .map(|&(street, side)| {
+            let axis = if street == 0 { angle_a } else { angle_b };
+            let angle = if side > 0.0 {
+                axis
+            } else {
+                axis + std::f64::consts::PI
+            };
+            Ray {
+                angle: angle.rem_euclid(tau),
+                street,
+                side,
+            }
+        })
+        .collect();
+    rays.sort_by(|x, y| x.angle.total_cmp(&y.angle));
+    // Reach far beyond every street vertex, so the polygons cover the whole municipality.
     let reach = 4.0
         * pieces
             .iter()
@@ -158,88 +164,253 @@ pub fn border_layout(pieces: &[PieceGeometry], streets: [&str; 2]) -> Option<Bor
                 x.hypot(y)
             })
             .fold(1000.0, f64::max);
-    let far = |angle: f64| plane.to_coord((reach * angle.cos(), reach * angle.sin()));
-    let mut areas: Vec<(usize, String, Vec<Coord>)> = Vec::new();
+    let mut names = Vec::new();
     for i in 0..4 {
-        let (r0, r1) = (rays[i], rays[(i + 1) % 4]);
-        let mut mid = f64::midpoint(r0, if r1 < r0 { r1 + tau } else { r1 });
-        mid = mid.rem_euclid(tau);
-        let name = match (mid.cos() < 0.0, mid.sin() < 0.0) {
+        let (r0, r1) = (rays[i].angle, rays[(i + 1) % 4].angle);
+        let mid = f64::midpoint(r0, if r1 < r0 { r1 + tau } else { r1 }).rem_euclid(tau);
+        names.push(match (mid.cos() < 0.0, mid.sin() < 0.0) {
             (true, true) => "Südwest",
             (false, false) => "Nordost",
             (false, true) => "Südost",
             (true, false) => "Nordwest",
-        };
-        areas.push((i, name.to_owned(), vec![center, far(r0), far(r1)]));
+        });
     }
     // Keep the polygons (and the names) in the order Südwest, Nordost, Südost, Nordwest.
     let order = ["Südwest", "Nordost", "Südost", "Nordwest"];
-    let mut sorted = Vec::new();
-    for name in order {
-        let found = areas.iter().find(|(_, n, _)| n == name)?;
-        sorted.push(found.clone());
+    let mut area_of_sector = [0; 4];
+    for (slot, name) in order.iter().enumerate() {
+        area_of_sector[names.iter().position(|n| n == name)?] = slot;
     }
-    let area_index = |sector: usize| sorted.iter().position(|(s, _, _)| *s == sector);
 
-    // A border piece lies on the ray of its street on the side of the roundabout it is on. The
-    // two sectors next to that ray are its sides, however far the street bends from its line.
-    let ray_index = |angle: f64| {
-        (0..4)
-            .min_by(|&i, &j| {
-                let gap = |k: usize| {
-                    let d = (rays[k] - angle.rem_euclid(tau)).abs();
-                    d.min(tau - d)
-                };
-                gap(i).total_cmp(&gap(j))
-            })
-            .unwrap_or(0)
-    };
-    let mut halves = Vec::new();
-    for (index, piece) in pieces.iter().enumerate() {
-        let Some(street) = streets.iter().position(|s| piece.street_name == Some(*s)) else {
-            continue;
-        };
-        let g = piece.geometry;
-        if g.len() < 2 {
-            continue;
-        }
-        let s = (g.len() - 1) / 2;
-        let (x0, y0) = plane.to_xy(g[s]);
-        let (x1, y1) = plane.to_xy(g[s + 1]);
-        if (x1 - x0).hypot(y1 - y0) == 0.0 {
-            continue;
-        }
-        let angle = if street == 0 { angle_a } else { angle_b };
-        let (ux, uy) = (angle.cos(), angle.sin());
-        let (mx, my) = (f64::midpoint(x0, x1), f64::midpoint(y0, y1));
-        if (my * ux - mx * uy).abs() > MAX_OFF_LINE_M {
-            continue;
-        }
-        // Outward direction of the ray this piece is on.
-        let side = if mx * ux + my * uy < 0.0 { -1.0 } else { 1.0 };
-        let ray = ray_index(if side < 0.0 {
-            angle + std::f64::consts::PI
-        } else {
-            angle
-        });
-        let (counter_clockwise, clockwise) = (ray, (ray + 3) % 4);
-        let outward = (x1 - x0) * ux * side + (y1 - y0) * uy * side > 0.0;
-        let (left, right) = if outward {
-            (counter_clockwise, clockwise)
-        } else {
-            (clockwise, counter_clockwise)
-        };
-        halves.push(BorderHalves {
-            piece: index,
-            left: area_index(left)?,
-            right: area_index(right)?,
-        });
+    // The border streets as they run: from the roundabout outwards over connected pieces.
+    let xys: Vec<Vec<(f64, f64)>> = pieces
+        .iter()
+        .map(|p| p.geometry.iter().map(|&c| plane.to_xy(c)).collect())
+        .collect();
+    let mut arms: Vec<Arm> = Vec::new();
+    for (street, name) in streets.iter().enumerate() {
+        let own: Vec<usize> = (0..pieces.len())
+            .filter(|&i| pieces[i].street_name == Some(*name) && xys[i].len() >= 2)
+            .collect();
+        arms.extend(arms_of(
+            street,
+            &own,
+            &xys,
+            if street == 0 { angle_a } else { angle_b },
+        ));
     }
+    // Per ray, the arm that runs along it (the longest if there are several).
+    let arm_of_ray: Vec<Option<&Arm>> = rays
+        .iter()
+        .map(|r| {
+            arms.iter()
+                .filter(|a| a.street == r.street && (a.side - r.side).abs() < 0.5)
+                .max_by(|x, y| x.length().total_cmp(&y.length()))
+        })
+        .collect();
+
+    // Polygon of sector i: along the arm of ray i (or its straight extension), round the far
+    // end, back along the arm of ray i + 1.
+    let ends: Vec<(f64, f64)> = rays
+        .iter()
+        .zip(&arm_of_ray)
+        .map(|(r, arm)| match arm {
+            Some(a) => {
+                let end = *a.line.last().unwrap_or(&(0.0, 0.0));
+                let back = point_back(&a.line, END_DIRECTION_M);
+                let (dx, dy) = (end.0 - back.0, end.1 - back.1);
+                let n = dx.hypot(dy).max(1e-9);
+                (end.0 + dx / n * reach, end.1 + dy / n * reach)
+            }
+            None => (reach * r.angle.cos(), reach * r.angle.sin()),
+        })
+        .collect();
+    let polygons = |with_arms: bool| -> Vec<Vec<Coord>> {
+        (0..4)
+            .map(|i| {
+                let j = (i + 1) % 4;
+                let mut ring: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+                if let (true, Some(a)) = (with_arms, arm_of_ray[i]) {
+                    ring.extend(&a.line);
+                }
+                ring.push(ends[i]);
+                ring.push(ends[j]);
+                if let (true, Some(a)) = (with_arms, arm_of_ray[j]) {
+                    ring.extend(a.line.iter().rev());
+                }
+                ring.dedup();
+                ring.into_iter().map(|p| plane.to_coord(p)).collect()
+            })
+            .collect()
+    };
+    let valid = |rings: &[Vec<Coord>]| {
+        use geo::{LineString, Polygon, Validation};
+        rings.iter().all(|r| {
+            let ring: LineString<f64> = r.iter().map(|c| (c.lon, c.lat)).collect();
+            Polygon::new(ring, vec![]).is_valid()
+        })
+    };
+    let mut rings = polygons(true);
+    if !valid(&rings) {
+        // Arms that wind back over themselves: fall back to the straight rays.
+        rings = polygons(false);
+    }
+    let mut sorted: Vec<(String, Vec<Coord>)> = vec![(String::new(), Vec::new()); 4];
+    for (sector, ring) in rings.into_iter().enumerate() {
+        let slot = area_of_sector[sector];
+        sorted[slot] = (names[sector].to_owned(), ring);
+    }
+
+    // Every piece of an arm is a border piece. Along a ray, its sector i is on the left (the
+    // counter-clockwise side) and sector i - 1 on the right.
+    let mut halves = Vec::new();
+    for (ray, arm) in arm_of_ray.iter().enumerate() {
+        let Some(arm) = arm else { continue };
+        let (counter_clockwise, clockwise) = (ray, (ray + 3) % 4);
+        for &(piece, outward) in &arm.pieces {
+            let (left, right) = if outward {
+                (counter_clockwise, clockwise)
+            } else {
+                (clockwise, counter_clockwise)
+            };
+            halves.push(BorderHalves {
+                piece,
+                left: area_of_sector[left],
+                right: area_of_sector[right],
+            });
+        }
+    }
+    halves.sort_by_key(|h| h.piece);
     Some(BorderLayout {
         roundabout: center,
-        areas: sorted.into_iter().map(|(_, n, p)| (n, p)).collect(),
+        areas: sorted,
         halves,
     })
+}
+
+/// One half of a border street's line, as a ray from the roundabout.
+struct Ray {
+    angle: f64,
+    street: usize,
+    side: f64,
+}
+
+/// A border street from the roundabout outwards: its pieces (with whether the piece's geometry
+/// runs outwards) and the line they make (metres around the roundabout).
+struct Arm {
+    street: usize,
+    /// 1 if the arm lies on the side of the street's direction, -1 against it.
+    side: f64,
+    pieces: Vec<(usize, bool)>,
+    line: Vec<(f64, f64)>,
+}
+
+impl Arm {
+    fn length(&self) -> f64 {
+        self.line
+            .windows(2)
+            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1))
+            .sum()
+    }
+}
+
+/// Pieces of the street this close to the roundabout start an arm.
+const SEED_RADIUS_M: f64 = 60.0;
+/// A gap this small between pieces of the street (a roundabout ring of another name) is bridged.
+const MAX_GAP_M: f64 = 25.0;
+/// Looking back along an arm this far gives its final direction.
+const END_DIRECTION_M: f64 = 40.0;
+
+fn d(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+/// The arms of one street (at most two): from the pieces nearest the roundabout outwards,
+/// over pieces whose ends meet (within a small gap).
+fn arms_of(street: usize, own: &[usize], xys: &[Vec<(f64, f64)>], axis: f64) -> Vec<Arm> {
+    let near = |i: usize| {
+        xys[i]
+            .iter()
+            .map(|&p| d(p, (0.0, 0.0)))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let mut seeds: Vec<usize> = own
+        .iter()
+        .copied()
+        .filter(|&i| near(i) <= SEED_RADIUS_M)
+        .collect();
+    seeds.sort_by(|&x, &y| near(x).total_cmp(&near(y)));
+    let mut used: Vec<usize> = Vec::new();
+    let mut arms: Vec<Arm> = Vec::new();
+    for seed in seeds {
+        if used.contains(&seed) || arms.len() >= 2 {
+            continue;
+        }
+        let g = &xys[seed];
+        let first_far = d(g[0], (0.0, 0.0)) > d(g[g.len() - 1], (0.0, 0.0));
+        let mut line: Vec<(f64, f64)> = if first_far {
+            g.iter().rev().copied().collect()
+        } else {
+            g.clone()
+        };
+        let mut pieces = vec![(seed, !first_far)];
+        used.push(seed);
+        loop {
+            let end = *line.last().unwrap_or(&(0.0, 0.0));
+            // The nearest unused piece of the street that starts (or ends) at the arm's end.
+            let mut best: Option<(f64, usize, bool)> = None;
+            for &q in own {
+                if used.contains(&q) {
+                    continue;
+                }
+                let h = &xys[q];
+                for (at_start, p) in [(true, h[0]), (false, h[h.len() - 1])] {
+                    let gap = d(end, p);
+                    if gap <= MAX_GAP_M && best.is_none_or(|(b, _, _)| gap < b) {
+                        best = Some((gap, q, at_start));
+                    }
+                }
+            }
+            let Some((_, q, outward)) = best else { break };
+            used.push(q);
+            pieces.push((q, outward));
+            if outward {
+                line.extend(&xys[q]);
+            } else {
+                line.extend(xys[q].iter().rev());
+            }
+        }
+        line.dedup();
+        let mean: f64 = line
+            .iter()
+            .map(|p| p.0 * axis.cos() + p.1 * axis.sin())
+            .sum::<f64>()
+            / line.len() as f64;
+        arms.push(Arm {
+            street,
+            side: if mean >= 0.0 { 1.0 } else { -1.0 },
+            pieces,
+            line,
+        });
+    }
+    arms
+}
+
+/// The point `back_m` metres before the end of the line (the start if it is shorter).
+fn point_back(line: &[(f64, f64)], back_m: f64) -> (f64, f64) {
+    let mut walked = 0.0;
+    for w in line.windows(2).rev() {
+        let len = d(w[0], w[1]);
+        if walked + len >= back_m && len > 0.0 {
+            let t = (back_m - walked) / len;
+            return (
+                w[1].0 + (w[0].0 - w[1].0) * t,
+                w[1].1 + (w[0].1 - w[1].1) * t,
+            );
+        }
+        walked += len;
+    }
+    line.first().copied().unwrap_or((0.0, 0.0))
 }
 
 #[cfg(test)]
@@ -347,6 +518,77 @@ mod tests {
         let layout = border_layout(&pieces, ["Hauptstrasse", "Bahnhofstrasse"]).unwrap();
         let h = layout.halves.iter().find(|h| h.piece == 3).unwrap();
         assert_eq!((h.left, h.right), (3, 1));
+    }
+
+    fn area_of(layout: &BorderLayout, piece: &[Coord]) -> Vec<usize> {
+        (0..4)
+            .filter(|&i| crate::piece_in_polygon(piece, &layout.areas[i].1))
+            .collect()
+    }
+
+    #[test]
+    fn the_boundary_follows_a_bent_border_street_not_its_straight_line() {
+        // Bahnhofstrasse north of the roundabout bends east: (0,100) -> (100,150).
+        let [hw, he, bs, _, _] = cross();
+        let bent = [at(0.0, 0.0), at(0.0, 100.0), at(100.0, 150.0)];
+        let pieces = [
+            street("Hauptstrasse", &hw),
+            street("Hauptstrasse", &he),
+            street("Bahnhofstrasse", &bs),
+            street("Bahnhofstrasse", &bent),
+        ];
+        let layout = border_layout(&pieces, ["Hauptstrasse", "Bahnhofstrasse"]).unwrap();
+        // Order of the areas: Südwest, Nordost, Südost, Nordwest.
+        // Above the bend (x = 50: the street is at y = 125): west side of the street.
+        let above = [at(40.0, 135.0), at(60.0, 135.0)];
+        assert_eq!(area_of(&layout, &above), [3]);
+        // Below the bend: east side.
+        let below = [at(40.0, 105.0), at(60.0, 115.0)];
+        assert_eq!(area_of(&layout, &below), [1]);
+    }
+
+    #[test]
+    fn two_arms_only_still_make_four_areas_that_tile_the_plane() {
+        // As in the data of a real municipality: the streets are found on one side of the
+        // roundabout only (Hauptstrasse west, Bahnhofstrasse south), the rest is extension.
+        let [_, _, bs, ..] = cross();
+        let hw_bent = [at(-200.0, 0.0), at(-100.0, 30.0), at(0.0, 0.0)];
+        let pieces = [
+            street("Hauptstrasse", &hw_bent),
+            street("Bahnhofstrasse", &bs),
+        ];
+        let layout = border_layout(&pieces, ["Hauptstrasse", "Bahnhofstrasse"]).unwrap();
+        assert_eq!(layout.halves.len(), 2);
+        for east in (-45..=45).map(|i| f64::from(i) * 20.0 + 7.0) {
+            for north in (-45..=45).map(|i| f64::from(i) * 20.0 + 3.0) {
+                let probe = [at(east, north), at(east + 1.0, north)];
+                assert_eq!(
+                    area_of(&layout, &probe).len(),
+                    1,
+                    "({east}, {north}) is in none or several areas"
+                );
+            }
+        }
+        // North of the bent street west of the roundabout is Nordwest, south of it Südwest.
+        assert_eq!(area_of(&layout, &[at(-100.0, 40.0), at(-90.0, 40.0)]), [3]);
+        assert_eq!(area_of(&layout, &[at(-100.0, 20.0), at(-90.0, 20.0)]), [0]);
+    }
+
+    #[test]
+    fn pieces_of_the_border_street_over_a_small_gap_still_belong_to_its_arm() {
+        // A short gap (a roundabout ring of another name) between two pieces of the street.
+        let [hw, he, bs, ..] = cross();
+        let north_a = [at(0.0, 0.0), at(0.0, 50.0)];
+        let north_b = [at(5.0, 62.0), at(30.0, 200.0)];
+        let pieces = [
+            street("Hauptstrasse", &hw),
+            street("Hauptstrasse", &he),
+            street("Bahnhofstrasse", &bs),
+            street("Bahnhofstrasse", &north_a),
+            street("Bahnhofstrasse", &north_b),
+        ];
+        let layout = border_layout(&pieces, ["Hauptstrasse", "Bahnhofstrasse"]).unwrap();
+        assert!(layout.halves.iter().any(|h| h.piece == 4));
     }
 
     #[test]
