@@ -153,6 +153,18 @@ pub fn range_targets(pieces_json: &str, range_json: &str) -> Result<String, JsEr
         .map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The pieces a finger path across several streets marks (see `domain::range::path_targets`):
+/// `pieces_json` as for `tap_targets`, `path_json` is `{"path": [[lon, lat]], "reach_m",
+/// "both_halves"?}`; returns the targets as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn path_targets(pieces_json: &str, path_json: &str) -> Result<String, JsError> {
+    domain::range::path_targets_json(pieces_json, path_json)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// Turns half targets into whole pieces (both halves of a border piece; see `domain::range`).
 ///
 /// # Errors

@@ -223,7 +223,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 **FR-23 Border streets.** When a vehicle drives over a border piece, it marks the half belonging to its claimed area; if it has no claim or claims a third area, both halves are marked. Manually, each half or both can be ticked.
 
-**FR-24 Manual marking.** Tapping a street marks the whole street section in the current area; dragging along a street marks a range; several streets can be selected in a row and confirmed as one action.
+**FR-24 Manual marking.** Tapping a street marks the whole street section in the current area; dragging along streets marks a range (the pieces under the finger path, also across street changes); several streets can be selected in a row and confirmed as one action.
 - AC: Given a tap on a street section, then all its open pieces become Collected, shown immediately for everyone.
 
 **FR-25 Mark area as collected.** A participant can mark a whole area as collected: all remaining open, relevant pieces become Collected. A confirmation dialog shows how much of the area is still open.

@@ -15,6 +15,7 @@ import init, {
   tap_targets,
   choose_tap,
   range_targets,
+  path_targets,
   both_halves,
   merge_targets,
   area_mark_plan,
@@ -45,6 +46,8 @@ export async function loadDomain(): Promise<{
   startRun: (mode: string, piecesJson: string) => GpsRun;
   /** The pieces a drag along a street marks (see `domain::range`): `{way, from, to, side?, both_halves?}`. */
   rangeTargets: (piecesJson: string, rangeJson: string) => string;
+  /** The pieces a finger path across several streets marks (see `domain::range::path_targets`): `{path: [[lon, lat]], reach_m, both_halves?}`. */
+  pathTargets: (piecesJson: string, pathJson: string) => string;
   /** Half targets as whole pieces (both halves of a border piece). */
   bothHalves: (targetsJson: string) => string;
   /** The union of several target lists as JSON `[[target]]`: a multi-street selection. */
@@ -77,6 +80,7 @@ export async function loadDomain(): Promise<{
     tapTargets: tap_targets,
     chooseTap: choose_tap,
     rangeTargets: range_targets,
+    pathTargets: path_targets,
     bothHalves: both_halves,
     mergeTargets: merge_targets,
     areaMarkPlan: area_mark_plan,

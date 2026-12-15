@@ -120,3 +120,54 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await expect.poll(async () => (await halves(1002, 0)).status, { timeout: 10_000 }).toBe("collected");
   expect((await halves(1002, 0)).status_right).toBe("collected");
 });
+
+test("one drag across two streets marks the pieces under the finger on both (FR-24)", async ({ request, browser }) => {
+  test.setTimeout(120_000);
+  // Hauptstrasse (way 1001) and Kurzgasse (way 1002) run side by side, about 35 m apart, both in one area.
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Quer" } })
+  ).json();
+  await request.post(`/api/admin/layouts/${layout.id}/areas`, {
+    headers: AUTH,
+    data: { name: "Alles", polygon: [[7.9998, 46.999], [8.004, 46.999], [8.004, 47.002], [7.9998, 47.002]] },
+  });
+  const collection = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-06-16" } })
+  ).json();
+  const context = await browser.newContext({ baseURL: DEMO_URL });
+  const page = await context.newPage();
+  await page.goto(collection.join_path);
+  await page.getByTestId("nickname").fill("Anna");
+  await page.getByRole("button", { name: "Beitreten" }).click();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-ready", "true");
+  await readPad(page);
+  await expect(page.getByTestId("overall-progress")).toBeVisible();
+  const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
+  const view = await (await request.get(`/api/collections/${collection.token}`, { headers: { "X-Session": session! } })).json();
+  const center = view.collection_point as { lon: number; lat: number };
+
+  // The map-side "Ziehen" button is gone: the mode is chosen in the Markieren tab only.
+  await expect(page.getByTestId("map-tool-drag")).toHaveCount(0);
+  await openTab(page, "tools");
+  await expect(page.getByTestId("drag-banner")).toHaveCount(0);
+  await page.getByTestId("tool-drag").check();
+  await expect(page.getByText("mit zwei Fingern", { exact: false })).toBeVisible();
+
+  // Up Hauptstrasse, across to Kurzgasse (between the streets the finger is on neither), up Kurzgasse.
+  const path = [
+    [8.0, 47.00002], [8.0, 47.0001], [8.0001, 47.0001], [8.0002, 47.0001], [8.0003, 47.0001], [8.0003953, 47.0001], [8.0003953, 47.00015],
+  ];
+  const points = path.map(([lon, lat]) => screenOf(page, center, lon, lat));
+  await page.mouse.move(points[0].x, points[0].y);
+  await page.mouse.down();
+  for (const p of points.slice(1)) await page.mouse.move(p.x, p.y, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen (Bereich) markiert");
+  await openMenu(page, "history");
+  await expect(page.getByTestId("history-entry")).toHaveCount(1);
+  await expect(page.getByTestId("history-streets")).toHaveText(/^Hauptstrasse, \d+ m · Kurzgasse, \d+ m$/);
+  // Only the pieces under the finger: not the rest of either street.
+  const total = Number(await page.getByTestId("overall-progress").getAttribute("data-collected-m"));
+  expect(total).toBeGreaterThan(15);
+  expect(total).toBeLessThan(45);
+});

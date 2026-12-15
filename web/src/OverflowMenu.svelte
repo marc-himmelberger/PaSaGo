@@ -9,16 +9,25 @@
   let {
     items,
     content,
-  }: { items: { id: string; label: string }[]; content: Snippet<[string, () => void]> } = $props();
+    suspended = $bindable(false),
+  }: {
+    items: { id: string; label: string }[];
+    content: Snippet<[string, () => void]>;
+    /** The open page is hidden but kept (list, scroll position), e.g. while the map shows what the page pointed at. */
+    suspended?: boolean;
+  } = $props();
 
   let menuOpen = $state(false);
   let openId = $state<string | null>(null);
 
   function choose(id: string) {
     openId = id;
+    suspended = false;
     menuOpen = false;
   }
   function keydown(event: KeyboardEvent) {
+    // While suspended, Escape belongs to whatever is shown instead (it brings the page back).
+    if (suspended) return;
     if (event.key === "Escape") {
       menuOpen = false;
       openId = null;
@@ -26,7 +35,7 @@
   }
 </script>
 
-<svelte:window onkeydown={keydown} />
+<svelte:window onkeydowncapture={keydown} />
 
 <button
   type="button"
@@ -52,7 +61,7 @@
 {/if}
 
 {#if openId}
-  <section class="page" data-testid={`sheet-${openId}`} use:portal>
+  <section class="page" class:suspended data-testid={`sheet-${openId}`} aria-hidden={suspended} use:portal>
     <div class="top">
       <button type="button" class="close" data-testid="sheet-close" aria-label="Schliessen" onclick={() => (openId = null)}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 5 L19 19 M19 5 L5 19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" /></svg>
@@ -115,6 +124,11 @@
     background: #fff;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  /* Hidden but not removed: the scroll position survives (display: none would reset it). */
+  .page.suspended {
+    visibility: hidden;
+    pointer-events: none;
   }
   @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
     .page {

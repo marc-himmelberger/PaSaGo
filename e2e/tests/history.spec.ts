@@ -170,3 +170,45 @@ test("on a phone the history shows an action on the map and leaves the map visib
   await expect(page.getByTestId("history-streets")).toHaveText("Hauptstrasse, 30 m");
   await showOnMap(page, "Hauptstrasse, 30 m");
 });
+
+test("Escape closes the focus, returns to the history page at the same scroll position and outlines the entry without motion", async ({ request, browser }) => {
+  const layout = await (
+    await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer die Rueckkehr" } })
+  ).json();
+  const collection = await (
+    await request.post("/api/admin/collections", { headers: AUTH, data: { layout_id: layout.id, day: "2027-06-18" } })
+  ).json();
+  const context = await browser.newContext({ baseURL: DEMO_URL, viewport: { width: 360, height: 640 }, hasTouch: true, reducedMotion: "reduce" });
+  const page = await context.newPage();
+  await page.goto(collection.join_path);
+  await page.getByTestId("nickname").fill("Emil");
+  await page.getByRole("button", { name: "Beitreten" }).click();
+  await expect(page.getByTestId("map")).toHaveAttribute("data-pieces", /^[1-9]/);
+  const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${collection.token}`);
+  for (let i = 0; i < 8; i++) {
+    const marked = await request.post(`/api/collections/${collection.token}/operations`, {
+      headers: { "X-Session": session! },
+      data: { id: `many-${i}`, type: "mark_collected", pieces: [{ way: 1001, index: i }] },
+    });
+    expect(marked.ok()).toBeTruthy();
+  }
+  await openMenu(page, "history");
+  await expect(page.getByTestId("history-entry")).toHaveCount(8);
+  const body = page.getByTestId("sheet-history").locator(".body");
+  await body.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const scrolled = await body.evaluate((el) => el.scrollTop);
+  expect(scrolled).toBeGreaterThan(0);
+  const last = page.getByTestId("history-entry").last();
+  await last.getByTestId("history-open").click();
+  await expect(page.getByTestId("history-focus")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("history-focus")).toHaveCount(0);
+  await expect(page.getByTestId("sheet-history")).toBeVisible();
+  await expect(last).toHaveAttribute("data-flash", "true");
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(scrolled);
+  // Reduced motion: an outline instead of a fade.
+  expect(await last.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
+  expect(await last.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+  await expect(last).toHaveAttribute("data-flash", "false", { timeout: 5000 });
+  await context.close();
+});
