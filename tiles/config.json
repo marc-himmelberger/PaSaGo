@@ -1,7 +1,13 @@
 {
   "layers": {
+    "landuse": { "minzoom": 9, "maxzoom": 14 },
+    "water": { "minzoom": 8, "maxzoom": 14 },
+    "waterway": { "minzoom": 8, "maxzoom": 14 },
+    "building": { "minzoom": 13, "maxzoom": 14 },
     "transportation": { "minzoom": 8, "maxzoom": 14 },
-    "park": { "minzoom": 10, "maxzoom": 14 }
+    "tree": { "minzoom": 14, "maxzoom": 14 },
+    "place": { "minzoom": 10, "maxzoom": 14 },
+    "spot_height": { "minzoom": 12, "maxzoom": 14 }
   },
   "settings": {
     "minzoom": 8,
@@ -10,8 +16,8 @@
     "include_ids": false,
     "compress": "gzip",
     "name": "PaSaGo base map",
-    "version": "1",
-    "description": "Streets and parks from OpenStreetMap data",
+    "version": "2",
+    "description": "Topographic base map (buildings, roads, water, woods, places) from OpenStreetMap data",
     "attribution": "© OpenStreetMap contributors"
   }
 }
