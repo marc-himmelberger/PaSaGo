@@ -66,7 +66,7 @@ test("a script joins, creates a vehicle, claims an area and drives; a second win
   test.setTimeout(120_000);
   const c = await collection(request, "2027-07-01");
   const token = c.join_path.split("#join/")[1];
-  const anna = await joined(browser, c.join_path, "Anna", "?simulator=7&noise=0&manual=1", "Skript-Raben");
+  const anna = await joined(browser, c.join_path, "Anna", "?simulator=7&noise=0&manual=1&free=1", "Skript-Raben");
   const ben = await joined(browser, c.join_path, "Ben", "");
 
   await sharePosition(anna);

@@ -18,6 +18,10 @@ export interface PasagoScript {
   tick(n?: number): Promise<void>;
   /** Plays the steps one after the other; all keys are released at the end. */
   drive(steps: DriveStep[]): Promise<void>;
+  /** Switches between steering along the streets (default) and free movement (as `?free=1` / key F). */
+  setFree(free: boolean): Promise<void>;
+  /** The true position of the simulated vehicle, without noise. */
+  truePosition(): Promise<[number, number] | undefined>;
   /** All fixes delivered so far. */
   fixes(): Promise<{ lon: number; lat: number; accuracy_m?: number }[]>;
 }
@@ -39,6 +43,8 @@ export function installScriptInterface(): void {
         keys.forEach((k) => sim.release(k));
       }
     },
+    setFree: async (free) => void ((await whenActive()).free = free),
+    truePosition: async () => (await whenActive()).truePosition(),
     fixes: async () => [...(await whenActive()).fixes],
   };
   (window as unknown as { pasagoScript: PasagoScript }).pasagoScript = script;

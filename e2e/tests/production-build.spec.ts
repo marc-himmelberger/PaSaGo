@@ -6,7 +6,7 @@ import { PORT } from "../test-env";
 // PRD FR-43: demo mode and the simulator are not part of production builds.
 // `pnpm build:web` is the production flavour (web/dist), `pnpm --filter web build:demo`
 // the demo flavour (web/dist-demo). The demo flavour proves that the markers are findable.
-const MARKERS = ["pasagoScript", "simulator-hud", "create-demo-collection", "api/demo/collections", "Simulator (Seed"];
+const MARKERS = ["pasagoScript", "simulator-hud", "create-demo-collection", "api/demo/collections", "Simulator (Seed", "pasago-demo-trace", "gps-dots"];
 const WEB = join(import.meta.dirname, "..", "..", "web");
 
 function files(dir: string): string[] {

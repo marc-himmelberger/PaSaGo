@@ -16,6 +16,7 @@ pub mod range;
 pub mod ranking;
 pub mod run;
 pub mod simulation;
+pub mod street_drive;
 pub mod tap;
 
 /// Streets up to this length are a single piece (PRD FR-2).

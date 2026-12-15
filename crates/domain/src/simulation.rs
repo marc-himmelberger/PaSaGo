@@ -3,7 +3,9 @@
 //! ([`PositionNoise`]) and optional implausible [`jump`](SimulatedVehicle::jump)s.
 //! Pure and deterministic, so the browser simulator and unit tests share it.
 
+use crate::Coord;
 use crate::position::Fix;
+use crate::street_drive::StreetFollower;
 
 /// Metres per degree of latitude (WGS 84, close enough for a simulator).
 const METRES_PER_DEGREE: f64 = 111_320.0;
@@ -89,6 +91,7 @@ pub struct SimulatedVehicle {
     speed_mps: f64,
     noise: PositionNoise,
     pending_jump: Option<(f64, f64)>,
+    streets: Option<StreetFollower>,
 }
 
 impl SimulatedVehicle {
@@ -101,7 +104,13 @@ impl SimulatedVehicle {
             speed_mps,
             noise,
             pending_jump: None,
+            streets: None,
         }
+    }
+
+    /// Gives the vehicle streets to follow with [`drive_on_streets`](Self::drive_on_streets).
+    pub fn set_streets(&mut self, streets: &[Vec<Coord>]) {
+        self.streets = Some(StreetFollower::new(streets));
     }
 
     /// Drives for `secs` seconds. `east` and `north` are the steering inputs
@@ -113,12 +122,36 @@ impl SimulatedVehicle {
             return;
         }
         let distance = self.speed_mps * secs;
+        // Free movement leaves the street; street steering snaps back on first use.
+        if let Some(streets) = &mut self.streets {
+            streets.leave();
+        }
         (self.lon, self.lat) = offset(
             self.lon,
             self.lat,
             e / length * distance,
             n / length * distance,
         );
+    }
+
+    /// Drives for `secs` seconds along the streets: `forward` is 1 (W) or -1 (S), `turn` -1 (A)
+    /// or 1 (D) chooses the branch at a junction. The vehicle stays on the street geometry; if it
+    /// is not on a street yet it is put on the nearest one first. Returns `false` (and does
+    /// nothing) if there are no streets, so the caller can fall back to free movement.
+    pub fn drive_on_streets(&mut self, forward: i8, turn: i8, secs: f64) -> bool {
+        let Some(streets) = &mut self.streets else {
+            return false;
+        };
+        if !streets.is_placed() && !streets.place(self.lon, self.lat) {
+            return false;
+        }
+        if secs.is_finite() && secs > 0.0 {
+            streets.drive(forward, turn, self.speed_mps * secs);
+        }
+        if let Some((lon, lat)) = streets.position() {
+            (self.lon, self.lat) = (lon, lat);
+        }
+        true
     }
 
     /// Injects an implausible position: the next [`fix`](Self::fix) is displaced
@@ -237,6 +270,54 @@ mod tests {
         assert!((distance_m(START, (jumped.lon, jumped.lat)) - 5000.0).abs() < 1.0);
         let after = v.fix();
         assert_eq!((after.lon, after.lat), START);
+    }
+
+    fn north_street() -> Vec<Vec<Coord>> {
+        vec![vec![
+            Coord {
+                lon: 8.0,
+                lat: 47.0,
+            },
+            Coord {
+                lon: 8.0,
+                lat: 47.005,
+            },
+        ]]
+    }
+
+    #[test]
+    fn on_streets_the_true_position_stays_on_the_street_and_noise_stays_the_same() {
+        let mut free = vehicle(9, 5.0);
+        // Starting 30 m west of the street: snapped onto it, then 100 m north.
+        let (lon, lat) = offset(START.0, START.1, -30.0, 0.0);
+        let mut on_street = SimulatedVehicle::new(lon, lat, 10.0, PositionNoise::new(9, 5.0));
+        on_street.set_streets(&north_street());
+        assert!(on_street.drive_on_streets(1, 0, 10.0));
+        let (tlon, tlat) = on_street.true_position();
+        assert!((tlon - 8.0).abs() < 1e-9);
+        assert!((distance_m(START, (tlon, tlat)) - 100.0).abs() < 0.5);
+        // The noise comes from the same seeded sequence as in free mode.
+        let (f, g) = (free.fix(), on_street.fix());
+        let (e1, e2) = (
+            distance_m(START, (f.lon, f.lat)),
+            distance_m((tlon, tlat), (g.lon, g.lat)),
+        );
+        assert!((e1 - e2).abs() < 0.01);
+    }
+
+    #[test]
+    fn without_streets_street_driving_does_nothing_and_free_driving_leaves_the_street() {
+        let mut v = vehicle(1, 0.0);
+        assert!(!v.drive_on_streets(1, 0, 10.0));
+        assert_eq!(v.true_position(), START);
+        v.set_streets(&north_street());
+        assert!(v.drive_on_streets(1, 0, 10.0));
+        v.drive(1, 0, 10.0); // 100 m east, free
+        assert!(v.true_position().0 > 8.001);
+        // Back on the street at the nearest point, not where it was before.
+        assert!(v.drive_on_streets(0, 0, 1.0));
+        assert!((v.true_position().0 - 8.0).abs() < 1e-9);
+        assert!((distance_m(START, v.true_position()) - 100.0).abs() < 1.0);
     }
 
     #[test]
