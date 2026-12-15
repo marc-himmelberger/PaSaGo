@@ -1,5 +1,8 @@
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 
+/** The font the street names use; its glyphs are `web/public/fonts/<name>/0-255.pbf` (Noto Sans, OFL). */
+export const LABEL_FONT = "Noto Sans Bold";
+
 /**
  * Piece statuses with their look. Colour is never the only cue (WCAG 1.4.1): lightness differs,
  * and so does the line style: Open thin and dark grey, Collected thick bright green with a dark
@@ -69,24 +72,172 @@ export function baseMapStyle(tilesUrl: string): StyleSpecification {
           '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>-Mitwirkende',
       },
     },
-    layers: [
-      { id: "background", type: "background", paint: { "background-color": "#f1efe9" } },
-      {
-        id: "park",
-        type: "fill",
-        source: "basemap",
-        "source-layer": "park",
-        paint: { "fill-color": "#cfe6c3" },
-      },
-      {
-        id: "roads",
-        type: "line",
-        source: "basemap",
-        "source-layer": "transportation",
-        paint: { "line-color": "#ffffff", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2, 18, 14] },
-      },
-    ],
+    layers: baseMapLayers(),
   };
+}
+
+/** Base map colours: a topographic look (light land, black buildings, white roads with black casing). */
+const LAND = "#f6f4ee";
+const BLACK = "#1a1a1a";
+const WATER = "#7fb8e6";
+const WOOD = "#d3e9c0";
+const TREE = "#6fb84a";
+
+const zoomWidth = (...stops: number[]) => ["interpolate", ["linear"], ["zoom"], ...stops] as never;
+/** Road classes by width: [class, casing and fill width stops (zoom, px, zoom, px, ...)]. */
+const ROAD_WIDTHS: [string, number[]][] = [
+  ["motorway", [8, 3, 12, 6, 14, 9, 16, 14, 18, 26]],
+  ["trunk", [8, 3, 12, 6, 14, 9, 16, 14, 18, 26]],
+  ["primary", [8, 2.5, 12, 5, 14, 8, 16, 13, 18, 24]],
+  ["secondary", [9, 2, 12, 4.5, 14, 7, 16, 12, 18, 22]],
+  ["tertiary", [10, 1.6, 12, 3.5, 14, 6, 16, 11, 18, 20]],
+  ["minor", [12, 2, 14, 4.5, 16, 8.5, 18, 16]],
+  ["pedestrian", [15, 2, 16, 4, 18, 10]],
+];
+const roadFilter = (cls: string) => ["all", ["==", ["get", "class"], cls], ["!=", ["get", "brunnel"], "tunnel"]] as never;
+
+function baseMapLayers(): LayerSpecification[] {
+  const casings: unknown[] = [];
+  const fills: unknown[] = [];
+  const minZoom: Record<string, number> = { minor: 13, pedestrian: 15 };
+  for (const [cls, stops] of ROAD_WIDTHS) {
+    const z = minZoom[cls] ?? 8;
+    casings.push({
+      id: `road-casing-${cls}`,
+      type: "line",
+      source: "basemap",
+      "source-layer": "transportation",
+      minzoom: z,
+      filter: roadFilter(cls),
+      layout: { "line-cap": "butt", "line-join": "round" },
+      paint: { "line-color": BLACK, "line-width": zoomWidth(...stops.map((v, i) => (i % 2 ? v + 2.6 : v))) },
+    });
+    fills.push({
+      id: `road-${cls}`,
+      type: "line",
+      source: "basemap",
+      "source-layer": "transportation",
+      minzoom: z,
+      filter: roadFilter(cls),
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: { "line-color": "#ffffff", "line-width": zoomWidth(...stops) },
+    });
+  }
+  return [
+    { id: "background", type: "background", paint: { "background-color": LAND } },
+    {
+      id: "landuse-wood",
+      type: "fill",
+      source: "basemap",
+      "source-layer": "landuse",
+      filter: ["==", ["get", "class"], "wood"],
+      paint: { "fill-color": WOOD },
+    },
+    {
+      id: "landuse-park",
+      type: "fill",
+      source: "basemap",
+      "source-layer": "landuse",
+      filter: ["==", ["get", "class"], "park"],
+      paint: { "fill-color": "#e4f0d6" },
+    },
+    { id: "water", type: "fill", source: "basemap", "source-layer": "water", paint: { "fill-color": WATER } },
+    {
+      id: "waterway",
+      type: "line",
+      source: "basemap",
+      "source-layer": "waterway",
+      paint: {
+        "line-color": WATER,
+        "line-width": zoomWidth(10, 1.2, 14, 2.5, 18, 8),
+      },
+    },
+    {
+      id: "tree",
+      type: "circle",
+      source: "basemap",
+      "source-layer": "tree",
+      minzoom: 15,
+      paint: { "circle-color": TREE, "circle-radius": zoomWidth(15, 1.5, 18, 3.5) },
+    },
+    // Tracks and footpaths: thin, dashed, black; footpaths only at the higher zooms.
+    {
+      id: "road-track",
+      type: "line",
+      source: "basemap",
+      "source-layer": "transportation",
+      minzoom: 15,
+      filter: ["==", ["get", "class"], "track"],
+      paint: { "line-color": "#6b5b3e", "line-width": zoomWidth(15, 0.6, 18, 1.6), "line-dasharray": [4, 2] },
+    },
+    {
+      id: "road-path",
+      type: "line",
+      source: "basemap",
+      "source-layer": "transportation",
+      minzoom: 17,
+      filter: ["==", ["get", "class"], "path"],
+      paint: { "line-color": BLACK, "line-width": zoomWidth(17, 1, 18, 1.6), "line-dasharray": [3, 2] },
+    },
+    ...(casings as LayerSpecification[]),
+    // The id "roads" stays: the page counts the rendered roads (data-roads).
+    ...(fills as LayerSpecification[]).map((l) => (l.id === "road-minor" ? { ...l, id: "roads" } : l)),
+    {
+      id: "building",
+      type: "fill",
+      source: "basemap",
+      "source-layer": "building",
+      paint: { "fill-color": BLACK },
+    },
+    {
+      id: "road-labels",
+      type: "symbol",
+      source: "basemap",
+      "source-layer": "transportation",
+      minzoom: 15,
+      filter: ["all", ["has", "name"], ["!=", ["get", "class"], "path"], ["!=", ["get", "class"], "track"]],
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 280,
+        "text-field": ["get", "name"],
+        "text-font": [LABEL_FONT],
+        "text-size": zoomWidth(15, 12, 18, 17),
+        "text-max-angle": 40,
+        "text-padding": 3,
+      },
+      paint: { "text-color": BLACK, "text-halo-color": "#ffffff", "text-halo-width": 1.8 },
+    },
+    {
+      id: "spot-height",
+      type: "symbol",
+      source: "basemap",
+      "source-layer": "spot_height",
+      minzoom: 13,
+      layout: { "text-field": ["get", "ele"], "text-font": [LABEL_FONT], "text-size": 12 },
+      paint: { "text-color": BLACK, "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+    },
+    {
+      id: "place-labels",
+      type: "symbol",
+      source: "basemap",
+      "source-layer": "place",
+      maxzoom: 14,
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": [LABEL_FONT],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          ["match", ["get", "class"], ["city", "town"], 18, "village", 15, 12],
+          16,
+          ["match", ["get", "class"], ["city", "town"], 24, "village", 22, 16],
+        ],
+      },
+      paint: { "text-color": BLACK, "text-halo-color": "#ffffff", "text-halo-width": 2 },
+    },
+  ] as LayerSpecification[];
 }
 
 /** Pieces drawn on top of the base map, one look per status (the smoke page). */
@@ -244,9 +395,6 @@ export function nearestPiece<T extends { geometry: { coordinates: [number, numbe
 ): { feature: T; side: "left" | "right" } | undefined {
   return piecesNear(tap, candidates, project, maxDistance)[0];
 }
-
-/** The font the street names use; its glyphs are `web/public/fonts/<name>/0-255.pbf` (Noto Sans, OFL). */
-export const LABEL_FONT = "Noto Sans Bold";
 
 /**
  * The street names, along the lines from zoom 15 on, with a white halo so they read over the
