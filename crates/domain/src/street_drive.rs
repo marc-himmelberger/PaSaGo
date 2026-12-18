@@ -186,6 +186,25 @@ impl StreetFollower {
         Some((c.lon, c.lat))
     }
 
+    /// The direction the vehicle faces, in degrees clockwise from north (0 to 360), if it is on
+    /// the network. It keeps facing that way while backing up (S).
+    #[must_use]
+    pub fn heading_deg(&self) -> Option<f64> {
+        let s = self.spot?;
+        let edge = &self.edges[s.edge];
+        let i = edge
+            .cumulative
+            .windows(2)
+            .position(|w| s.along_m <= w[1])
+            .unwrap_or(edge.points.len().saturating_sub(2));
+        let (a, b) = (edge.points[i], edge.points[i + 1]);
+        let (east, north) = (
+            f64::from(s.facing) * (b[0] - a[0]),
+            f64::from(s.facing) * (b[1] - a[1]),
+        );
+        Some(east.atan2(north).to_degrees().rem_euclid(360.0))
+    }
+
     /// Drives `distance_m` metres. `forward` is 1 (W) to drive on in the facing direction,
     /// -1 (S) to back up, 0 to stand. At a junction `turn` -1 (A) takes the leftmost branch,
     /// 1 (D) the rightmost, 0 the straightest; at a dead end the vehicle stops.
@@ -435,6 +454,30 @@ mod tests {
         let mut right = started(crossing());
         right.drive(1, 1, 111.32 + 50.0);
         assert!(right.position().unwrap().0 > LON, "D did not turn east");
+    }
+
+    #[test]
+    fn the_heading_follows_the_street_and_the_turns() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        let mut f = started(crossing());
+        assert!(near(f.heading_deg().unwrap(), 0.0), "north at the start");
+        // A at the crossing turns left: west (270 degrees), D right: east (90 degrees).
+        f.drive(1, -1, 111.32 + 20.0);
+        assert!(
+            near(f.heading_deg().unwrap(), 270.0),
+            "{:?}",
+            f.heading_deg()
+        );
+        // Backing up keeps facing the same way.
+        f.drive(-1, 0, 10.0);
+        assert!(near(f.heading_deg().unwrap(), 270.0));
+        let mut g = started(crossing());
+        g.drive(1, 1, 111.32 + 20.0);
+        assert!(
+            near(g.heading_deg().unwrap(), 90.0),
+            "{:?}",
+            g.heading_deg()
+        );
     }
 
     #[test]

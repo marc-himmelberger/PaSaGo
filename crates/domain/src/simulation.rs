@@ -92,6 +92,8 @@ pub struct SimulatedVehicle {
     noise: PositionNoise,
     pending_jump: Option<(f64, f64)>,
     streets: Option<StreetFollower>,
+    /// Degrees clockwise from north; north until the vehicle first moves.
+    heading_deg: f64,
 }
 
 impl SimulatedVehicle {
@@ -105,6 +107,7 @@ impl SimulatedVehicle {
             noise,
             pending_jump: None,
             streets: None,
+            heading_deg: 0.0,
         }
     }
 
@@ -122,6 +125,7 @@ impl SimulatedVehicle {
             return;
         }
         let distance = self.speed_mps * secs;
+        self.heading_deg = e.atan2(n).to_degrees().rem_euclid(360.0);
         // Free movement leaves the street; street steering snaps back on first use.
         if let Some(streets) = &mut self.streets {
             streets.leave();
@@ -151,6 +155,9 @@ impl SimulatedVehicle {
         if let Some((lon, lat)) = streets.position() {
             (self.lon, self.lat) = (lon, lat);
         }
+        if let Some(h) = streets.heading_deg() {
+            self.heading_deg = h;
+        }
         true
     }
 
@@ -164,6 +171,12 @@ impl SimulatedVehicle {
     #[must_use]
     pub fn true_position(&self) -> (f64, f64) {
         (self.lon, self.lat)
+    }
+
+    /// The direction the vehicle faces, degrees clockwise from north.
+    #[must_use]
+    pub fn heading_deg(&self) -> f64 {
+        self.heading_deg
     }
 
     /// What the simulated device reports now: the true position with noise,

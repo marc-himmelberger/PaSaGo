@@ -51,6 +51,11 @@ impl Simulator {
         vec![lon, lat]
     }
 
+    /// The direction the vehicle faces, degrees clockwise from north.
+    pub fn true_heading(&self) -> f64 {
+        self.0.heading_deg()
+    }
+
     /// Makes the next fix an implausible jump by the given metres.
     pub fn jump(&mut self, east_m: f64, north_m: f64) {
         self.0.jump(east_m, north_m);

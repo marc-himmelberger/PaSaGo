@@ -22,6 +22,7 @@ export interface PasagoScript {
   setFree(free: boolean): Promise<void>;
   /** The true position of the simulated vehicle, without noise. */
   truePosition(): Promise<[number, number] | undefined>;
+  trueHeading(): Promise<number | undefined>;
   /** All fixes delivered so far. */
   fixes(): Promise<{ lon: number; lat: number; accuracy_m?: number }[]>;
 }
@@ -45,6 +46,7 @@ export function installScriptInterface(): void {
     },
     setFree: async (free) => void ((await whenActive()).free = free),
     truePosition: async () => (await whenActive()).truePosition(),
+    trueHeading: async () => (await whenActive()).trueHeading(),
     fixes: async () => [...(await whenActive()).fixes],
   };
   (window as unknown as { pasagoScript: PasagoScript }).pasagoScript = script;

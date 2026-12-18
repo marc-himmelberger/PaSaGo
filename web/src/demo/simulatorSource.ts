@@ -77,6 +77,8 @@ export interface SimulatorSource extends PositionSource {
   free: boolean;
   /** The true position, without noise: [lon, lat]. */
   truePosition(): [number, number] | undefined;
+  /** The direction the simulated vehicle faces, degrees clockwise from north. */
+  trueHeading(): number | undefined;
 }
 
 let active: SimulatorSource | undefined;
@@ -154,7 +156,7 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
     fixes.push(fix);
     const [tlon, tlat] = sim.true_position();
     window.dispatchEvent(
-      new CustomEvent<Trace>(TRACE_EVENT, { detail: { truth: [tlon, tlat], fix: [lon, lat] } }),
+      new CustomEvent<Trace>(TRACE_EVENT, { detail: { truth: [tlon, tlat], fix: [lon, lat], heading: sim.true_heading() } }),
     );
     deliver(fix);
   };
@@ -175,6 +177,7 @@ export function simulatorSource(options: SimulatorOptions): SimulatorSource {
       freeMode = value;
       renderHud();
     },
+    trueHeading: () => simulator?.true_heading(),
     truePosition() {
       const p = simulator?.true_position();
       return p ? [p[0], p[1]] : undefined;

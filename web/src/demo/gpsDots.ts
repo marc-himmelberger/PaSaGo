@@ -5,7 +5,7 @@
 import type maplibregl from "maplibre-gl";
 
 export const TRACE_EVENT = "pasago-demo-trace";
-export type Trace = { truth: [number, number]; fix: [number, number] };
+export type Trace = { truth: [number, number]; fix: [number, number]; heading: number };
 
 /** How many noisy fixes stay on the map. */
 export const DOT_COUNT = 25;
