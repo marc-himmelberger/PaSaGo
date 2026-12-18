@@ -83,7 +83,8 @@
 
   let info = $state<Info | null>(null);
   let unknown = $state(false);
-  let nickname = $state("");
+  // Demo builds prefill the dialogs (the participant still confirms them).
+  let nickname = $state(__PASAGO_DEMO__ ? "Demo" : "");
   let error = $state("");
   let busy = $state(false);
   let view = $state<View | null>(null);

@@ -14,9 +14,12 @@ test("a simulated vehicle is steered with the keyboard and appears live for othe
   await page.goto("/#demo?seed=7&noise=0");
   await page.waitForURL(/#join\//);
   const token = page.url().split("#join/")[1];
+  // The demo prefills the dialogs but still shows them.
+  await expect(page.getByTestId("nickname")).toHaveValue("Demo");
   await page.getByTestId("nickname").fill("Anna");
   await page.getByRole("button", { name: "Beitreten" }).click();
   await page.getByTestId("new-vehicle").click();
+  await expect(page.getByTestId("team-name")).toHaveValue("DemOkto");
   await page.getByTestId("team-name").fill("Simulierte Raben");
   await page.getByTestId("icon-owl").click();
   await page.getByRole("button", { name: "Anlegen" }).click();

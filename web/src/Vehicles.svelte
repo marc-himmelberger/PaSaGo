@@ -35,7 +35,9 @@
   } = $props();
 
   let current = $state<CollectionState>({ vehicles: [], last_seq: 0, claims: {}, pieces: {} });
-  let teamName = $state("");
+  // Demo builds prefill the dialog (the participant still confirms it).
+  const demoTeamName = __PASAGO_DEMO__ ? "DemOkto" : "";
+  let teamName = $state(demoTeamName);
   let icon = $state<VehicleIconId | "">("");
   let error = $state("");
   let creating = $state(false);
@@ -89,7 +91,7 @@
     if (!icon) return (error = "Wähle ein Symbol für dein Fahrzeug.");
     if (await run({ type: "create_vehicle", team_name: teamName, icon })) {
       creating = false;
-      teamName = "";
+      teamName = demoTeamName;
       icon = "";
       onVehicle?.();
     }
