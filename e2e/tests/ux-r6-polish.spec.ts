@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { openTab, readPad, screenOf } from "../helpers";
+import { openTab, readPad, screenOf, clickGuard, nextFrames, sheetSettled } from "../helpers";
 
 // Round 6 of the participant phone UI: the toast is never covered or covering, the guided first
 // steps leave the map visible, a tap between two streets asks which one was meant, and the iOS
@@ -72,12 +72,11 @@ async function multiWithClosedSheet(page: Page) {
   await page.getByTestId("multi-toggle").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await page.waitForTimeout(500);
+  await sheetSettled(page);
 }
 
 for (const open of [false, true]) {
   test(`after a multi-select confirm the toast and its Rückgängig are reachable (sheet ${open ? "open" : "peeked"})`, async ({ request, browser }) => {
-    test.setTimeout(120_000);
     const c = await collection(request, open ? "2027-09-02" : "2027-09-01");
     const page = await join(browser, c.join_path);
     const center = await centerOf(request, page, c.token);
@@ -95,7 +94,7 @@ for (const open of [false, true]) {
     if (open) {
       await page.getByTestId("tab-tools").tap();
       await expect(page.getByTestId("sheet")).not.toHaveAttribute("data-snap", "peek");
-      await page.waitForTimeout(500);
+      await sheetSettled(page);
     }
     await page.getByTestId("selection-confirm").tap();
     await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
@@ -118,7 +117,6 @@ for (const open of [false, true]) {
 }
 
 test("toasts never cover the attribution button and 'Du fährst jetzt' goes away by itself", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-09-03");
   const page = await join(browser, c.join_path);
   await newVehicle(page);
@@ -126,7 +124,7 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
   await page.getByTestId("claim-area").filter({ hasText: "Nord" }).getByTestId("claim-button").tap();
   const toast = page.getByTestId("toast");
   await expect(toast).toContainText("Du fährst jetzt");
-  await page.waitForTimeout(400); // the sheet eases down
+  await sheetSettled(page);
   const started = Date.now();
   const attribution = ".maplibregl-ctrl-attrib";
   await expect(page.locator(attribution)).toBeVisible();
@@ -141,7 +139,7 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
   // A marking toast (with Rückgängig) and the "no street" toast keep clear of it as well.
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await page.waitForTimeout(500);
+  await sheetSettled(page);
   const center = await centerOf(request, page, c.token);
   const haupt = screenOf(page, center, 8.0, 47.0008);
   await page.touchscreen.tap(haupt.x, haupt.y);
@@ -154,14 +152,13 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
 });
 
 test("a tap between two streets asks which one was meant; a clear tap marks at once", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-09-04");
   const page = await join(browser, c.join_path);
   const center = await centerOf(request, page, c.token);
   await openTab(page, "tools");
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await page.waitForTimeout(500);
+  await sheetSettled(page);
 
   // Hauptstrasse is at lon 8.0, Kurzgasse is 18 px east of it: halfway there both are equally near.
   const near = screenOf(page, center, 8.0003953, 47.00008);
@@ -173,13 +170,13 @@ test("a tap between two streets asks which one was meant; a clear tap marks at o
   await shot(page, "ask");
   // The question stays while the page reloads the collection in the background (every 5 s), however slow the phone.
   await page.waitForResponse((r) => r.url().endsWith(`/api/collections/${c.token}`) && r.request().method() === "GET", { timeout: 10_000 });
-  await page.waitForTimeout(300);
+  await nextFrames(page);
   await expect(page.getByTestId("street-ask")).toBeVisible();
   await page.getByTestId("ask-cancel").tap();
   await expect(page.getByTestId("street-ask")).toHaveCount(0);
   expect(await collected(page)).toBe(0);
 
-  await page.waitForTimeout(400);
+  await clickGuard(page);
   await page.touchscreen.tap(kurz - 9.2, near.y);
   await expect(page.getByTestId("street-ask")).toBeVisible();
   await page.getByTestId("ask-second").tap();
@@ -193,11 +190,10 @@ for (const [width, height] of [
   [360, 640],
 ] as const) {
   test(`the guided steps keep 40 % of the map at ${width}x${height}`, async ({ request, browser }) => {
-    test.setTimeout(120_000);
     const c = await collection(request, `2027-10-${width % 28}`);
     const page = await join(browser, c.join_path, { width, height });
     const share = async () => {
-      await page.waitForTimeout(700); // the sheet eases
+      await sheetSettled(page);
       const [hud, sheet, map] = await Promise.all(["hud", "sheet", "map"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
       return (sheet.y - (hud.y + hud.height)) / map.height;
     };
@@ -220,6 +216,7 @@ test("the map shows a loading state until it is ready", async ({ request, browse
   const context = await browser.newContext({ baseURL: DEMO_URL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await page.route("**/pieces", async (route) => {
+    // A deliberately slow answer (the loading state under test), not a wait for the page.
     await new Promise((r) => setTimeout(r, 1500));
     await route.continue();
   });
@@ -286,7 +283,6 @@ test("iOS details: no selection or callout on the chrome, no tap flash, join pag
 });
 
 test("the sheet follows a touch drag and has a button alternative (click and keyboard)", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-09-09");
   const page = await join(browser, c.join_path);
   await newVehicle(page);
@@ -295,14 +291,14 @@ test("the sheet follows a touch drag and has a button alternative (click and key
   const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
     client.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
   const drag = async (dy: number) => {
-    await page.waitForTimeout(700); // the sheet has settled (a state change may have resized it)
+    await sheetSettled(page);
     const grip = (await page.getByTestId("sheet-grip").boundingBox())!;
     const x = grip.x + grip.width / 2;
     const y = grip.y + grip.height / 2;
     await touch("touchStart", x, y);
     for (let i = 1; i <= 10; i++) await touch("touchMove", x, y + (dy * i) / 10);
     await touch("touchEnd", x, y + dy);
-    await page.waitForTimeout(400);
+    await sheetSettled(page);
   };
   const sheet = page.getByTestId("sheet");
 

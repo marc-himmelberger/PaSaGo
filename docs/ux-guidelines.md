@@ -33,7 +33,7 @@ Hash routes under `#admin`: Gemeinden → Gemeinde (Strassendaten, Gebietsauftei
 
 ## Engineering lessons from the UX rounds
 
-- Parallel agents share one machine: e2e ports are configurable (`PASAGO_E2E_PORT`, `PASAGO_E2E_OVERPASS_PORT`, `PASAGO_E2E_DEMO_PORT`) and never reuse a foreign server; give each agent its own range. Under load (software WebGL, 16 workers) tests time out: the expect timeout is 15 s, and a run at `--workers=2` is the reference when the machine is busy. Diagnose a flaky test before re-running it; real races found this way: clicks ignored for 400 ms after a drag, sheet still settling, pieces still loading.
+- Parallel agents share one machine: e2e ports are configurable (`PASAGO_E2E_PORT`, `PASAGO_E2E_OVERPASS_PORT`, `PASAGO_E2E_DEMO_PORT`) and never reuse a foreign server; give each agent its own range. Under load (software WebGL, 16 workers) tests time out: the expect timeout is 20 s and the test timeout 45 s (see `docs/ci.md`), and a run at `--workers=2` is the reference when the machine is busy. Diagnose a flaky test before re-running it; real races found this way: clicks ignored for 400 ms after a drag, sheet still settling, pieces still loading.
 - Each worktree has its own `target/` (2–5 GB): remove merged worktrees right after the merge, set `CARGO_INCREMENTAL=0`, watch `df -h /`.
 - A shared `target/` symlinked between worktrees overwrites the WASM artifact with an older build: never do that.
 - Rules (tap disambiguation, own-area detection, progress percent, undo) belong in the Rust `domain` crate and the shell only displays them (ADR 0001). Reviews caught device-local `sessionStorage` logic twice.

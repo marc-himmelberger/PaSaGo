@@ -16,7 +16,17 @@ COPY rust-toolchain.toml ./
 RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none \
     && rustup toolchain install
 # The wasm-bindgen CLI must match the version in Cargo.lock.
-RUN cargo install wasm-bindgen-cli --version 0.2.130 --locked
+# The prebuilt release binary (seconds) instead of compiling the CLI (minutes) on every cache miss;
+# other CPU architectures (no verified release asset) fall back to the compile.
+ARG WASM_BINDGEN_VERSION=0.2.130
+RUN arch="$(uname -m)" \
+    && if [ "$arch" = x86_64 ]; then \
+         url="https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WASM_BINDGEN_VERSION}/wasm-bindgen-${WASM_BINDGEN_VERSION}-${arch}-unknown-linux-musl.tar.gz" \
+         && curl -sSfL "$url" | tar -xz -C /tmp \
+         && install "/tmp/wasm-bindgen-${WASM_BINDGEN_VERSION}-${arch}-unknown-linux-musl/wasm-bindgen" /usr/local/cargo/bin/wasm-bindgen \
+         && rm -rf /tmp/wasm-bindgen-*; \
+       else cargo install wasm-bindgen-cli --version "${WASM_BINDGEN_VERSION}" --locked; fi \
+    && wasm-bindgen --version | grep -q "${WASM_BINDGEN_VERSION}"
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates

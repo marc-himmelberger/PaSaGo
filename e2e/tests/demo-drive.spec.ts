@@ -60,7 +60,6 @@ const collectedOf = (page: Page, token: string, way: number) =>
   );
 
 test("W follows the street from beside it and marks it; the free mode leaves the street", async ({ request, page }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-09-01");
   // 30 m west of Hauptstrasse: out of snapping distance for free movement.
   await joined(page, c.joinPath, "?simulator=7&noise=0&manual=1&start=7.9996,47.0003", "Strassenfolger");
@@ -119,7 +118,6 @@ test("A at a junction in the middle of a piece turns into the side street, and m
   request,
   page,
 }) => {
-  test.setTimeout(120_000);
   const c = await onQuerstrasse(page, request, "2027-09-03", "Abbieger");
   // Heading east, A is left: north into Stichweg (the junction is 45 m on, then 55 m more).
   await page.evaluate(() => window.pasagoScript.drive([{ keys: "wa", ticks: 20 }]));
@@ -144,7 +142,6 @@ test("W continues straight at a junction without steering, a turn key pressed a 
   request,
   page,
 }) => {
-  test.setTimeout(120_000);
   await onQuerstrasse(page, request, "2027-09-04", "Geradeaus");
   await page.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 20 }]));
   const [lon, lat] = (await position(page))!;
@@ -171,7 +168,6 @@ test("the marker shows the exact position with the label beside it, and noisy fi
   request,
   page,
 }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-09-02");
   await joined(page, c.joinPath, "?simulator=3&noise=8&manual=1", "Punktgenau");
   await sharePosition(page);

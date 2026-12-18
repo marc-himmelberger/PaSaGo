@@ -10,7 +10,6 @@ test("marking a whole area asks how much is still open, marks the rest for every
   request,
   browser,
 }) => {
-  test.setTimeout(120_000);
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer Gebiete" } })
   ).json();

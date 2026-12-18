@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { openTab, readPad, screenOf } from "../helpers";
+import { openTab, readPad, screenOf, sheetSettled } from "../helpers";
 
 // The guided flow after joining: vehicle, then the position step (share the GPS or work by hand),
 // then the area. The choice is remembered per collection on the device.
@@ -68,7 +68,7 @@ async function newVehicle(page: Page) {
 
 /** The share of the window the map keeps visible above the sheet. */
 async function mapShare(page: Page) {
-  await page.waitForTimeout(700); // the sheet eases
+  await sheetSettled(page);
   const [hud, sheet, map] = await Promise.all(["hud", "sheet", "map"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
   return (sheet.y - (hud.y + hud.height)) / map.height;
 }
@@ -135,7 +135,6 @@ test("in the demo the keyboard simulator answers yes", async ({ request, browser
 });
 
 test("skip moves on to the area step, manual marking still works, and the switch can be used later", async ({ request, browser }) => {
-  test.setTimeout(90_000);
   const c = await collection(request, "2027-11-05");
   const page = await join(browser, c.join_path, { geolocation: true });
   await newVehicle(page);
@@ -151,7 +150,7 @@ test("skip moves on to the area step, manual marking still works, and the switch
   const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${c.token}`);
   const view = await (await request.get(`/api/collections/${c.token}`, { headers: { "X-Session": session! } })).json();
   const at = screenOf(page, view.collection_point, 8.0, 47.0004);
-  await page.waitForTimeout(700);
+  await sheetSettled(page);
   await page.touchscreen.tap(at.x, at.y);
   await expect(page.getByTestId("mark-feedback")).toContainText("markiert");
 
@@ -211,7 +210,6 @@ for (const [width, height] of [
   [360, 640],
 ] as const) {
   test(`the position step keeps 40 % of the map at ${width}x${height}`, async ({ request, browser }) => {
-    test.setTimeout(90_000);
     const c = await collection(request, `2027-12-${width % 28}`);
     const page = await join(browser, c.join_path, { viewport: { width, height }, geolocation: true });
     await newVehicle(page);

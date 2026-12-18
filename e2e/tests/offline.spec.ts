@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { readPad, screenOf, sharePosition } from "../helpers";
+import { readPad, screenOf, sharePosition, quiet } from "../helpers";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
 test.use({ baseURL: DEMO_URL });
@@ -13,7 +13,6 @@ test("changes and positions made offline are stored, shown as sync status withou
   request,
   browser,
 }) => {
-  test.setTimeout(150_000);
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein ohne Netz" } })
   ).json();
@@ -89,7 +88,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   await expect(status).not.toContainText(/\d/);
 
   // Ben is online and still sees the piece Open: nothing reached the server.
-  await ben.page.waitForTimeout(1500);
+  await quiet(ben.page, 1500);
   expect(await collected(ben.page)).toBe(0);
   const viaServer = await (
     await request.get(`/api/collections/${collection.token}/progress`, { headers: { "X-Session": session! } })
@@ -118,7 +117,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   const again = screenOf(ben.page, center, 8.0, 47.0006);
   await ben.page.mouse.click(again.x, again.y);
   await expect(ben.page.getByTestId("mark-noop")).toContainText("nichts geändert");
-  await ben.page.waitForTimeout(500);
+  await quiet(ben.page, 500);
   expect(await collected(ben.page)).toBeGreaterThan(99);
   expect(await collected(anna.page)).toBeGreaterThan(99);
 });

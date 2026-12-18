@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { readPad, screenOf } from "../helpers";
+import { readPad, screenOf, quiet } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -10,7 +10,6 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
   request,
   browser,
 }) => {
-  test.setTimeout(120_000);
   // Nord: Hauptstrasse (way 1001) and Kurzgasse (1002); Süd: Mittelweg (1003) and further east.
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein zum Markieren" } })
@@ -92,7 +91,7 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
   const tapAgain = screenOf(ben, center, 8.0, 47.0006);
   await ben.mouse.click(tapAgain.x, tapAgain.y);
   await expect(ben.getByTestId("mark-noop")).toContainText("nichts geändert");
-  await anna.waitForTimeout(500);
+  await quiet(anna, 500);
   expect((await measures(anna, "overall-progress")).collected).toBeCloseTo(afterHaupt.collected, 3);
 
   // Ben taps the east side of the border piece of Kurzgasse: only the half of Süd is marked.
