@@ -188,8 +188,16 @@ impl Store {
         let mut area_ids = HashMap::new();
         for (area, polygon) in doc.areas.iter().zip(&polygons) {
             tx.execute(
-                "INSERT INTO area (layout_id, name, polygon) VALUES (?1, ?2, ?3)",
-                params![layout_id, area.name, encode_geometry(polygon)?],
+                "INSERT INTO area (layout_id, name, polygon, border) VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    layout_id,
+                    area.name,
+                    encode_geometry(polygon)?,
+                    area.border
+                        .as_ref()
+                        .map(serde_json::to_string)
+                        .transpose()?
+                ],
             )?;
             area_ids.insert(area.id, tx.last_insert_rowid());
         }

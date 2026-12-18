@@ -138,6 +138,10 @@ fn routes(store: SharedStore, source: SharedSource) -> Router {
             put(layouts::assign_street),
         )
         .route(
+            "/layouts/{id}/streets/{way}/{index}/halves",
+            put(markings::set_street_halves),
+        )
+        .route(
             "/layouts/{id}/streets/{way}/marking",
             put(markings::set_street_marking),
         )

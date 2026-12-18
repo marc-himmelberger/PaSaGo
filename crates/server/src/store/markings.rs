@@ -3,6 +3,7 @@
 //! Both belong to the layout, not to the municipality: a second layout of the
 //! same street data version has its own halves and markings.
 
+use domain::street::{StreetMember, StreetPiece, street_of};
 use domain::{Marking, PieceAssignment, PieceStatus, Side};
 use rusqlite::{OptionalExtension, params};
 
@@ -147,23 +148,7 @@ impl Store {
             }
         }
         let tx = self.conn.transaction()?;
-        tx.execute(
-            "DELETE FROM piece_area WHERE layout_id = ?1 AND piece_id = ?2",
-            params![layout_id, piece_id],
-        )?;
-        tx.execute(
-            "DELETE FROM piece_half WHERE layout_id = ?1 AND piece_id = ?2",
-            params![layout_id, piece_id],
-        )?;
-        for (side, area_id) in halves {
-            if let Some(area_id) = area_id {
-                tx.execute(
-                    "INSERT INTO piece_half (layout_id, piece_id, side, area_id)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    params![layout_id, piece_id, side.as_str(), area_id],
-                )?;
-            }
-        }
+        write_halves(&tx, layout_id, piece_id, halves)?;
         tx.commit()?;
         Ok(EditOutcome::Done)
     }
@@ -197,24 +182,106 @@ impl Store {
         osm_way_id: i64,
         marking: Option<Marking>,
     ) -> Result<EditOutcome, StoreError> {
-        let Some(layout) = self.layout(layout_id)? else {
-            return Ok(EditOutcome::NotFound);
-        };
-        let tx = self.conn.transaction()?;
-        let ids: Vec<i64> = {
-            let mut q =
-                tx.prepare("SELECT id FROM piece WHERE version_id = ?1 AND osm_way_id = ?2")?;
-            q.query_map(params![layout.version_id, osm_way_id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?
-        };
-        if ids.is_empty() {
+        let members = self.street_members(layout_id, osm_way_id, None)?;
+        if members.is_empty() {
             return Ok(EditOutcome::NotFound);
         }
-        for piece_id in ids {
+        let ids = self.member_piece_ids(layout_id, &members)?;
+        let tx = self.conn.transaction()?;
+        for (piece_id, _) in ids {
             write_marking(&tx, layout_id, piece_id, marking)?;
         }
         tx.commit()?;
         Ok(EditOutcome::Done)
+    }
+
+    /// Assigns the halves of every piece of the street that contains the piece `(osm_way_id,
+    /// index)`. `left` and `right` are seen in the direction of that piece; on pieces whose
+    /// geometry runs the other way round they swap, so each area gets the same physical side
+    /// along the whole street. All or nothing.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn set_street_halves(
+        &mut self,
+        layout_id: i64,
+        osm_way_id: i64,
+        index: i64,
+        halves: [(Side, Option<i64>); 2],
+    ) -> Result<EditOutcome, StoreError> {
+        let members = self.street_members(layout_id, osm_way_id, Some(index))?;
+        if members.is_empty() {
+            return Ok(EditOutcome::NotFound);
+        }
+        for (_, area_id) in halves {
+            if let Some(area_id) = area_id
+                && !self.area_in_layout(layout_id, area_id)?
+            {
+                return Ok(EditOutcome::AreaNotInLayout);
+            }
+        }
+        let ids = self.member_piece_ids(layout_id, &members)?;
+        let tx = self.conn.transaction()?;
+        for (piece_id, reversed) in ids {
+            let [(s0, a0), (s1, a1)] = halves;
+            let here = if reversed {
+                [(s0, a1), (s1, a0)]
+            } else {
+                halves
+            };
+            write_halves(&tx, layout_id, piece_id, here)?;
+        }
+        tx.commit()?;
+        Ok(EditOutcome::Done)
+    }
+
+    /// The pieces of the street (see [`domain::street::street_of`]) that contains the piece
+    /// `(osm_way_id, index)` of the layout's version; with `None` the first piece of the way.
+    /// Empty if there is no such piece.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn street_members(
+        &self,
+        layout_id: i64,
+        osm_way_id: i64,
+        index: Option<i64>,
+    ) -> Result<Vec<StreetMember>, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(Vec::new());
+        };
+        let stored = self.pieces(layout.version_id)?;
+        let pieces: Vec<StreetPiece> = stored
+            .iter()
+            .map(|p| StreetPiece {
+                way: p.osm_way_id,
+                index: p.index,
+                street_name: p.street_name.as_deref(),
+                geometry: &p.geometry,
+            })
+            .collect();
+        let start = index.or_else(|| {
+            pieces
+                .iter()
+                .filter(|p| p.way == osm_way_id)
+                .map(|p| p.index)
+                .min()
+        });
+        Ok(start.map_or_else(Vec::new, |i| street_of(&pieces, osm_way_id, i)))
+    }
+
+    fn member_piece_ids(
+        &self,
+        layout_id: i64,
+        members: &[StreetMember],
+    ) -> Result<Vec<(i64, bool)>, StoreError> {
+        let mut ids = Vec::with_capacity(members.len());
+        for m in members {
+            if let Some(id) = self.layout_piece_id(layout_id, m.way, m.index)? {
+                ids.push((id, m.reversed));
+            }
+        }
+        Ok(ids)
     }
 
     fn layout_piece_id(
@@ -243,6 +310,29 @@ impl Store {
             |r| r.get(0),
         )?)
     }
+}
+
+pub(super) fn write_halves(
+    conn: &rusqlite::Connection,
+    layout_id: i64,
+    piece_id: i64,
+    halves: [(Side, Option<i64>); 2],
+) -> Result<(), StoreError> {
+    conn.execute(
+        "DELETE FROM piece_area WHERE layout_id = ?1 AND piece_id = ?2",
+        params![layout_id, piece_id],
+    )?;
+    clear_halves(conn, layout_id, piece_id)?;
+    for (side, area_id) in halves {
+        if let Some(area_id) = area_id {
+            conn.execute(
+                "INSERT INTO piece_half (layout_id, piece_id, side, area_id)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![layout_id, piece_id, side.as_str(), area_id],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn write_marking(

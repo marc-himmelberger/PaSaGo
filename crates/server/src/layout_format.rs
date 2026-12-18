@@ -4,6 +4,7 @@
 //! The document contains no personal data: names of the layout and its areas,
 //! polygons, and references to pieces of public street data.
 
+use domain::border_route::BorderVertex;
 use domain::{Marking, PieceAssignment};
 use serde::{Deserialize, Serialize};
 
@@ -43,6 +44,11 @@ pub struct AreaExport {
     pub name: String,
     /// Ring of `[lon, lat]` points (WGS 84).
     pub polygon: Vec<[f64; 2]>,
+    /// The points the area was drawn with, if it was drawn as a border: `{lon, lat, snapped}`.
+    /// The polygon is the truth for which pieces lie in the area; this only lets the editor
+    /// show how the border was drawn. Absent for plain polygons and older exports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub border: Option<Vec<BorderVertex>>,
 }
 
 /// What the layout says about one piece. A piece is identified by `way` (OSM
@@ -144,6 +150,7 @@ pub fn export_layout(store: &Store, layout_id: i64) -> Result<Option<LayoutExpor
                 id,
                 name: a.name.clone(),
                 polygon: a.polygon.iter().map(|c| [c.lon, c.lat]).collect(),
+                border: a.border.clone(),
             })
             .collect(),
         pieces,

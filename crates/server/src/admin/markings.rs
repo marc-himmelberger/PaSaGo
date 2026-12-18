@@ -42,6 +42,22 @@ pub(super) async fn set_halves(
     )?)
 }
 
+/// Assigns the halves of every piece of a street; `left` and `right` are seen in the direction
+/// of the piece `{way}/{index}`, the others follow it along the street.
+pub(super) async fn set_street_halves(
+    State(state): State<AdminState>,
+    Path((layout_id, way, index)): Path<(i64, i64, i64)>,
+    Json(halves): Json<Halves>,
+) -> Result<StatusCode, ApiError> {
+    let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
+    outcome(store.set_street_halves(
+        layout_id,
+        way,
+        index,
+        [(Side::Left, halves.left), (Side::Right, halves.right)],
+    )?)
+}
+
 #[derive(Deserialize)]
 pub(super) struct MarkingBody {
     /// `no_entrances`, `not_relevant`, `not_drivable`, or `null` to remove the marking.

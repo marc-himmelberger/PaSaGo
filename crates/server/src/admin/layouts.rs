@@ -6,11 +6,12 @@ use axum::{
     extract::{Path, State},
     http::StatusCode,
 };
+use domain::border_route::BorderVertex;
 use domain::{Coord, is_valid_polygon};
 use serde::{Deserialize, Serialize};
 
 use super::{AdminState, ApiError};
-use crate::store::{Area, AreaLayout, AssignOutcome, Store, StoreError};
+use crate::store::{Area, AreaLayout, AssignOutcome, BorderOutcome, Store, StoreError};
 
 #[derive(Serialize)]
 pub(super) struct LayoutView {
@@ -32,6 +33,8 @@ pub(super) struct AreaView {
     name: String,
     /// `[lon, lat]` points.
     polygon: Vec<[f64; 2]>,
+    /// The points the area was drawn with (snapped to streets or free), `null` for a plain polygon.
+    border: Option<Vec<BorderVertex>>,
     piece_count: i64,
 }
 
@@ -39,6 +42,7 @@ fn area_view(store: &Store, area: Area) -> Result<AreaView, StoreError> {
     Ok(AreaView {
         piece_count: store.area_piece_count(area.id)?,
         polygon: area.polygon.iter().map(|c| [c.lon, c.lat]).collect(),
+        border: area.border,
         id: area.id,
         name: area.name,
     })
@@ -190,7 +194,12 @@ pub(super) async fn delete(
 #[derive(Deserialize)]
 pub(super) struct AreaBody {
     name: String,
+    /// Not needed with a `border`: then the polygon is derived from it.
+    #[serde(default)]
     polygon: Vec<[f64; 2]>,
+    /// Border points, snapped to streets or free. Between two snapped points the area follows
+    /// the streets; the streets it follows become border streets with halves (FR-4).
+    border: Option<Vec<BorderVertex>>,
 }
 
 pub(super) async fn create_area(
@@ -199,11 +208,25 @@ pub(super) async fn create_area(
     Json(body): Json<AreaBody>,
 ) -> Result<(StatusCode, Json<AreaView>), ApiError> {
     let name = clean_name(&body.name)?;
-    let polygon = parse_polygon(&body.polygon)?;
     let mut store = state.store.lock().map_err(|_| ApiError::Internal)?;
-    let area = store
-        .create_area(layout_id, &name, &polygon)?
-        .ok_or(ApiError::NotFound)?;
+    let area = if let Some(border) = &body.border {
+        if border
+            .iter()
+            .any(|v| !v.lon.is_finite() || !v.lat.is_finite())
+        {
+            return Err(ApiError::BadRequest);
+        }
+        match store.create_bordered_area(layout_id, &name, border)? {
+            BorderOutcome::Created(area) => area,
+            BorderOutcome::NoLayout => return Err(ApiError::NotFound),
+            BorderOutcome::Invalid => return Err(ApiError::BadRequest),
+        }
+    } else {
+        let polygon = parse_polygon(&body.polygon)?;
+        store
+            .create_area(layout_id, &name, &polygon)?
+            .ok_or(ApiError::NotFound)?
+    };
     Ok((StatusCode::CREATED, Json(area_view(&store, area)?)))
 }
 

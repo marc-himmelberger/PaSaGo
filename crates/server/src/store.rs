@@ -14,7 +14,8 @@ pub use collections::{
 use std::path::Path;
 use std::sync::Arc;
 
-use domain::{Coord, PieceStatus};
+use domain::border_route::{BorderVertex, StreetGraph, border_assignment, plan_border};
+use domain::{Coord, PieceAssignment, PieceStatus, Side, is_valid_polygon};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 
 const SCHEMA: &str = "
@@ -54,7 +55,8 @@ CREATE TABLE IF NOT EXISTS area (
     id INTEGER PRIMARY KEY,
     layout_id INTEGER NOT NULL REFERENCES area_layout(id) ON DELETE CASCADE,
     name TEXT NOT NULL,
-    polygon TEXT NOT NULL
+    polygon TEXT NOT NULL,
+    border TEXT
 );
 CREATE TABLE IF NOT EXISTS piece_area (
     layout_id INTEGER NOT NULL REFERENCES area_layout(id) ON DELETE CASCADE,
@@ -138,6 +140,22 @@ pub struct Area {
     pub layout_id: i64,
     pub name: String,
     pub polygon: Vec<Coord>,
+    /// The points the polygon was drawn with (snapped to streets or free), if it was drawn as
+    /// a border; the polygon is derived from them (ADR 0006).
+    pub border: Option<Vec<BorderVertex>>,
+}
+
+/// The areas of the left and right half of a piece.
+type Halves = [(Side, Option<i64>); 2];
+
+/// Result of [`Store::create_bordered_area`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum BorderOutcome {
+    Created(Area),
+    /// The layout does not exist.
+    NoLayout,
+    /// The border does not enclose an area (fewer than three points or a degenerate ring).
+    Invalid,
 }
 
 /// Result of assigning a single piece to an area.
@@ -179,6 +197,7 @@ impl Store {
         conn.execute_batch(markings::SCHEMA)?;
         conn.execute_batch(collections::SCHEMA)?;
         collections::migrate(&conn)?;
+        migrate_areas(&conn)?;
         conn.execute_batch(oplog::SCHEMA)?;
         oplog::migrate(&conn)?;
         conn.execute_batch(positions::SCHEMA)?;
@@ -516,19 +535,26 @@ impl Store {
     /// On database errors.
     pub fn areas(&self, layout_id: i64) -> Result<Vec<Area>, StoreError> {
         let mut q = self.conn.prepare(
-            "SELECT id, layout_id, name, polygon FROM area WHERE layout_id = ?1 ORDER BY id",
+            "SELECT id, layout_id, name, polygon, border FROM area WHERE layout_id = ?1 ORDER BY id",
         )?;
         let rows = q.query_map([layout_id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?))
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
         })?;
         let mut areas = Vec::new();
         for row in rows {
-            let (id, layout_id, name, polygon) = row?;
+            let (id, layout_id, name, polygon, border) = row?;
             areas.push(Area {
                 id,
                 layout_id,
                 name,
                 polygon: decode_geometry(&polygon)?,
+                border: border.map(|b| serde_json::from_str(&b)).transpose()?,
             });
         }
         Ok(areas)
@@ -562,6 +588,92 @@ impl Store {
             layout_id,
             name: name.to_owned(),
             polygon: polygon.to_vec(),
+            border: None,
+        }))
+    }
+
+    /// Saves a new area drawn as a border (see [`domain::border_route`]): the polygon is the
+    /// ring of the border closed over streets and free lines. Every piece inside it belongs to
+    /// the area, except the pieces the border runs along: these are Border Pieces whose half
+    /// on the polygon's side goes to the new area and whose other half keeps its area.
+    ///
+    /// # Errors
+    /// On database errors.
+    pub fn create_bordered_area(
+        &mut self,
+        layout_id: i64,
+        name: &str,
+        vertices: &[BorderVertex],
+    ) -> Result<BorderOutcome, StoreError> {
+        let Some(layout) = self.layout(layout_id)? else {
+            return Ok(BorderOutcome::NoLayout);
+        };
+        let Some(details) = self.layout_piece_details(layout_id)? else {
+            return Ok(BorderOutcome::NoLayout);
+        };
+        let geometries: Vec<Vec<Coord>> =
+            details.iter().map(|d| d.piece.geometry.clone()).collect();
+        let graph = StreetGraph::new(&geometries);
+        let plan = plan_border(&graph, vertices, true);
+        let polygon: Vec<Coord> = plan
+            .ring
+            .iter()
+            .map(|&[lon, lat]| Coord { lon, lat })
+            .collect();
+        if vertices.len() < 3 || !is_valid_polygon(&polygon) {
+            return Ok(BorderOutcome::Invalid);
+        }
+        let others = self.areas(layout_id)?;
+        let other_rings: Vec<(i64, &[Coord])> = others
+            .iter()
+            .map(|a| (a.id, a.polygon.as_slice()))
+            .collect();
+        // Decided before the polygon takes over the pieces inside it.
+        let halves: Vec<(usize, Halves)> = plan
+            .border_pieces()
+            .iter()
+            .filter_map(|r| {
+                let d = &details[r.piece];
+                // The new area's id is not known yet: 0 stands for it.
+                match border_assignment(&d.piece.geometry, d.assignment, 0, &polygon, &other_rings)?
+                {
+                    PieceAssignment::Halves { left, right } => {
+                        Some((r.piece, [(Side::Left, left), (Side::Right, right)]))
+                    }
+                    _ => None,
+                }
+            })
+            .collect();
+        let piece_ids: Vec<i64> = {
+            let mut q = self
+                .conn
+                .prepare("SELECT id FROM piece WHERE version_id = ?1 ORDER BY osm_way_id, idx")?;
+            q.query_map([layout.version_id], |r| r.get(0))?
+                .collect::<Result<_, _>>()?
+        };
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO area (layout_id, name, polygon, border) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                layout_id,
+                name,
+                encode_geometry(&polygon)?,
+                serde_json::to_string(vertices)?
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        assign_inside(&tx, &layout, id, &polygon)?;
+        for (piece, sides) in halves {
+            let sides = sides.map(|(side, area)| (side, area.map(|a| if a == 0 { id } else { a })));
+            markings::write_halves(&tx, layout_id, piece_ids[piece], sides)?;
+        }
+        tx.commit()?;
+        Ok(BorderOutcome::Created(Area {
+            id,
+            layout_id,
+            name: name.to_owned(),
+            polygon,
+            border: Some(vertices.to_vec()),
         }))
     }
 
@@ -583,7 +695,7 @@ impl Store {
         };
         let tx = self.conn.transaction()?;
         let n = tx.execute(
-            "UPDATE area SET name = ?3, polygon = ?4 WHERE id = ?2 AND layout_id = ?1",
+            "UPDATE area SET name = ?3, polygon = ?4, border = NULL WHERE id = ?2 AND layout_id = ?1",
             params![layout_id, area_id, name, encode_geometry(polygon)?],
         )?;
         if n == 0 {
@@ -598,6 +710,7 @@ impl Store {
             layout_id,
             name: name.to_owned(),
             polygon: polygon.to_vec(),
+            border: None,
         }))
     }
 
@@ -692,7 +805,7 @@ impl Store {
         Ok(AssignOutcome::Assigned)
     }
 
-    /// Assigns all pieces of one street (way) to the area, or frees them with `None`. All or
+    /// Assigns all pieces of one street (the street the way belongs to, see [`Store::street_members`]) to the area, or frees them with `None`. All or
     /// nothing: an unknown way or an area of another layout changes nothing.
     ///
     /// # Errors
@@ -703,22 +816,13 @@ impl Store {
         osm_way_id: i64,
         area_id: Option<i64>,
     ) -> Result<AssignOutcome, StoreError> {
-        let Some(layout) = self.layout(layout_id)? else {
-            return Ok(AssignOutcome::PieceNotFound);
-        };
-        let indexes: Vec<i64> = {
-            let mut q = self.conn.prepare(
-                "SELECT idx FROM piece WHERE version_id = ?1 AND osm_way_id = ?2 ORDER BY idx",
-            )?;
-            q.query_map(params![layout.version_id, osm_way_id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?
-        };
-        if indexes.is_empty() {
+        let members = self.street_members(layout_id, osm_way_id, None)?;
+        if members.is_empty() {
             return Ok(AssignOutcome::PieceNotFound);
         }
         self.conn.execute_batch("BEGIN")?;
-        for index in indexes {
-            match self.set_piece_area(layout_id, osm_way_id, index, area_id) {
+        for m in members {
+            match self.set_piece_area(layout_id, m.way, m.index, area_id) {
                 Ok(AssignOutcome::Assigned) => {}
                 other => {
                     self.conn.execute_batch("ROLLBACK")?;
@@ -804,6 +908,17 @@ impl Store {
         }
         Ok(pieces)
     }
+}
+
+/// Adds columns that databases created by earlier versions lack.
+fn migrate_areas(conn: &Connection) -> rusqlite::Result<()> {
+    let has_border = conn
+        .prepare("SELECT 1 FROM pragma_table_info('area') WHERE name = 'border'")?
+        .exists([])?;
+    if !has_border {
+        conn.execute_batch("ALTER TABLE area ADD COLUMN border TEXT")?;
+    }
+    Ok(())
 }
 
 fn layout_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<AreaLayout> {
