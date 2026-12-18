@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { chooseTool, openTab, readPad, screenOf } from "../helpers";
+import { chooseTool, openTab, quiet, readPad, screenOf, sheetSettled } from "../helpers";
 
 // The marking tool: "Aus" is the default, so a tap or drag on the map never marks by accident.
 // The participant chooses Antippen or Ziehen in the Markieren tab; Gebiete and Fahrzeug switch it off again.
@@ -45,11 +45,11 @@ test("the tool is Aus by default: a tap marks nothing; Antippen and Ziehen mark 
   // Sheet at peek so the map is free; a tap right on Hauptstrasse does nothing.
   await page.getByTestId("tab-tools").click();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await page.waitForTimeout(500);
+  await sheetSettled(page);
   await readPad(page);
   const on = screenOf(page, center, 8.0, 47.0004);
   await page.mouse.click(on.x, on.y);
-  await page.waitForTimeout(800);
+  await quiet(page, 800); // a negative assertion: nothing must change
   await expect(page.getByTestId("mark-feedback")).toHaveCount(0);
   await expect(page.getByTestId("no-street")).toHaveCount(0);
   expect(await collected(page)).toBe(0);
@@ -80,7 +80,7 @@ test("the tool is Aus by default: a tap marks nothing; Antippen and Ziehen mark 
   await page.mouse.down();
   await page.mouse.move(c1.x + 60, c1.y, { steps: 6 });
   await page.mouse.up();
-  await page.waitForTimeout(800);
+  await quiet(page, 800); // a negative assertion: nothing must change
   expect(await collected(page)).toBe(was);
   void centre;
 });

@@ -1,13 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, openTab, readPad, screenOf, showOnMap } from "../helpers";
+import { closeMenu, openMenu, openTab, readPad, screenOf, showOnMap, clickGuard, quiet } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
 
 test("range drag, multi-street selection and border halves (FR-23, FR-24)", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   // Nord: Hauptstrasse (way 1001, 10 pieces of 10 m) and Kurzgasse (1002); Süd: Mittelweg (1003).
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Reichweite" } })
@@ -80,7 +79,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
 
   // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
   // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
-  await anna.waitForTimeout(500);
+  await clickGuard(anna);
   await anna.getByTestId("tool-tap").check();
   await anna.getByTestId("multi-toggle").check();
   const before = await collected(anna);
@@ -89,7 +88,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   const tapMittel = screenOf(anna, center, 8.0007905, 47.00012);
   await anna.mouse.click(tapMittel.x, tapMittel.y);
   await expect(anna.getByTestId("selection")).toHaveAttribute("data-count", "2");
-  await anna.waitForTimeout(500);
+  await quiet(anna, 500);
   expect(await collected(anna)).toBe(before); // nothing is marked before confirming
   await anna.getByTestId("selection-confirm").click();
   await expect(anna.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
@@ -122,7 +121,6 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
 });
 
 test("one drag across two streets marks the pieces under the finger on both (FR-24)", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   // Hauptstrasse (way 1001) and Kurzgasse (way 1002) run side by side, about 35 m apart, both in one area.
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Quer" } })

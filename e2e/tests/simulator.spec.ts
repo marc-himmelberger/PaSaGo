@@ -8,7 +8,6 @@ test.use({ baseURL: DEMO_URL });
 type Vehicle = { team_name: string; position: { lon: number; lat: number } | null };
 
 test("a simulated vehicle is steered with the keyboard and appears live for others", async ({ browser, page }) => {
-  test.setTimeout(120_000);
   // Demo mode: the start page creates a demo collection on the fictional municipality.
   // It drops straight in (no questions); seed and noise come from the hash.
   await page.goto("/#demo?seed=7&noise=0");

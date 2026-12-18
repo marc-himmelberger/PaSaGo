@@ -141,7 +141,58 @@ export async function chooseTool(page: Page, tool: "off" | "tap" | "drag") {
     // The active tab again closes the sheet to peek.
     await page.getByTestId("tab-tools").click();
     await expect(sheet).toHaveAttribute("data-snap", "peek");
-    await page.waitForTimeout(500); // the sheet eases down
+    await sheetSettled(page); // the sheet eases down
     await readPad(page);
   }
 }
+
+/**
+ * Waits until the bottom sheet has stopped moving (its height is the same for several frames in a row):
+ * it eases between peek, half and full, and a tap or a measurement during the move is a race.
+ */
+export async function sheetSettled(page: Page) {
+  await page.getByTestId("sheet").evaluate(
+    (el) =>
+      new Promise<void>((resolve) => {
+        let last = -1;
+        let same = 0;
+        const step = () => {
+          const h = el.getBoundingClientRect().height;
+          same = h === last ? same + 1 : 0;
+          last = h;
+          if (same >= 6) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+}
+
+/** Waits for the page to render the last change (two animation frames). */
+export async function nextFrames(page: Page, frames = 2) {
+  await page.evaluate(
+    (n) =>
+      new Promise<void>((resolve) => {
+        const step = (left: number) => (left === 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+        step(n);
+      }),
+    frames,
+  );
+}
+
+/**
+ * The documented remaining sleeps of the suite (no `waitForTimeout` in the specs). Each is a time the page
+ * itself defines, with no event to wait for. Do not add new ones: wait for a condition instead.
+ */
+async function sleepInPage(page: Page, ms: number) {
+  await page.evaluate((t) => new Promise<void>((resolve) => setTimeout(resolve, t)), ms);
+}
+
+/** The map ignores a tap for 400 ms after a drag ends (`ignoreClicksUntil` in Marking.svelte): no event signals the end. */
+export const clickGuard = (page: Page) => sleepInPage(page, 450);
+
+/**
+ * A negative assertion ("nothing changes"): give a wrong change time to show up before asserting its absence.
+ * There is no event for something that must not happen; keep `ms` as short as the slowest polling it must outlast.
+ */
+export const quiet = (page: Page, ms: number) => sleepInPage(page, ms);

@@ -93,7 +93,6 @@ const collected = async (page: Page, token: string, way: number) =>
 const statuses = async (page: Page, token: string, way: number) => (await pieces(page, token, way)).map((p) => p.status);
 
 test("a control run turns Collected pieces into Controlled and leaves Open ones, any time", async ({ request, browser }) => {
-  test.setTimeout(180_000);
   const c = await collection(request, "2027-09-01");
   const flags = "?simulator=7&noise=0&manual=1";
   const anna = await joined(browser, c.joinPath, "Anna", flags, "Raben", "Nord", "owl");

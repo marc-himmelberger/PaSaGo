@@ -10,3 +10,6 @@ web/dist-demo
 e2e/test-results
 e2e/playwright-report
 local/
+e2e/blob-report
+e2e/all-blob-reports
+e2e/report.json

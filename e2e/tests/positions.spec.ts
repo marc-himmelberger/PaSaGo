@@ -14,6 +14,7 @@ test("a sharing vehicle appears live for others, outdated when it stops, and oth
   request,
   browser,
 }) => {
+  // Exception to the 45 s default: a position is outdated only after 30 s of real time (OUTDATED_AFTER_SECS in the domain crate).
   test.setTimeout(90_000);
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer Standorte" } })

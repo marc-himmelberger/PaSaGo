@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { sharePosition, stopSharing, skipPositionStep } from "../helpers";
+import { sharePosition, stopSharing, skipPositionStep, quiet } from "../helpers";
 
 // PRD FR-21, FR-23: Start/Stop and live marking by a simulated vehicle, played through the
 // script interface (demo flavour of the page, see playwright.config.ts).
@@ -90,7 +90,6 @@ const collected = async (page: Page, token: string, way: number) =>
   (await pieces(page, token, way)).filter((p) => p.status === "collected").map((p) => p.index);
 
 test("driving marks pieces only between Start and Stop; jumps and parallel streets mark nothing", async ({ request, browser }) => {
-  test.setTimeout(180_000);
   const c = await collection(request, "2027-08-01");
   // The vehicle claims Sued, yet Hauptstrasse (Nord) is marked: a claim never limits marking.
   const anna = await joined(browser, c.joinPath, "Anna", "?simulator=7&noise=3&manual=1&free=1", "Raben", "Sued");
@@ -104,7 +103,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
 
   // 10 ticks of 0.5 s at 10 m/s: 50 m north along Hauptstrasse, without Start.
   await anna.evaluate(() => window.pasagoScript.drive([{ keys: "w", ticks: 10 }]));
-  await anna.waitForTimeout(1500);
+  await quiet(anna, 1500);
   expect(await collected(ben, c.token, 1001)).toEqual([]);
 
   // Start: the next 40 m mark the pieces driven by at least half, live for Ben.
@@ -119,7 +118,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
 
   // One impossible jump 5 km away (noise on): nothing more is marked.
   await anna.evaluate(() => window.pasagoScript.drive([{ ticks: 1, jump: [5000, 0] }, { ticks: 1 }]));
-  await anna.waitForTimeout(1500);
+  await quiet(anna, 1500);
   expect(await collected(ben, c.token, 1001)).toEqual(afterDrive);
 
   // Stop; the vehicle keeps sharing its position and keeps driving to the end of the street.
@@ -137,7 +136,7 @@ test("driving marks pieces only between Start and Stop; jumps and parallel stree
       { timeout: 15_000 },
     )
     .toBeGreaterThan(47.001);
-  await anna.waitForTimeout(1500);
+  await quiet(anna, 1500);
   expect(await collected(ben, c.token, 1001)).toEqual(afterDrive);
 
   // The parallel street 60 m away and the side street stay open.
@@ -157,7 +156,6 @@ for (const [claim, left, right] of [
     request,
     browser,
   }) => {
-    test.setTimeout(120_000);
     const c = await collection(request, `2027-08-1${claim === "Nord" ? 1 : claim === "Sued" ? 2 : 3}`);
     // Starts at the south end of Kurzgasse (18 m, one border piece) and drives north.
     const flags = "?simulator=3&noise=0&manual=1&start=8.0003953,47.0";
@@ -178,7 +176,6 @@ for (const [claim, left, right] of [
 // The screen stays awake while collecting: the wake lock is requested by the position source,
 // when Start asks for sharing, and released when sharing stops (Stop alone keeps sharing).
 test("the wake lock is held while the position is shared and released afterwards", async ({ request, browser }) => {
-  test.setTimeout(90_000);
   const c = await collection(request, "2027-08-20");
   const context = await browser.newContext({
     baseURL: DEMO_URL,
@@ -214,7 +211,7 @@ test("the wake lock is held while the position is shared and released afterwards
   await page.getByTestId("run-start").click();
   await expect.poll(async () => (await counts()).requested).toBe(1);
   await page.getByTestId("run-stop").click();
-  await page.waitForTimeout(500);
+  await quiet(page, 500);
   expect((await counts()).released).toBe(0);
   await stopSharing(page);
   await expect.poll(async () => (await counts()).released).toBe(1);

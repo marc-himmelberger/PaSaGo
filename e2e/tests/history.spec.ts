@@ -11,7 +11,6 @@ test("the history lists own actions, undoes them for everyone, is read-only afte
   request,
   browser,
 }) => {
-  test.setTimeout(120_000);
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Verein fuer den Verlauf" } })
   ).json();

@@ -64,7 +64,6 @@ async function positionsSeenBy(page: Page, token: string) {
 }
 
 test("a script joins, creates a vehicle, claims an area and drives; a second window sees it live", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-07-01");
   const token = c.join_path.split("#join/")[1];
   const anna = await joined(browser, c.join_path, "Anna", "?simulator=7&noise=0&manual=1&free=1", "Skript-Raben");
@@ -80,7 +79,6 @@ test("a script joins, creates a vehicle, claims an area and drives; a second win
 });
 
 test("the same inputs give the same fixes by keyboard and by script", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   async function run(day: string, viaKeyboard: boolean) {
     const c = await collection(request, day);
     const page = await joined(browser, c.join_path, "Anna", "?simulator=3&noise=5&manual=1", "Vergleich");
@@ -107,7 +105,6 @@ test("the same inputs give the same fixes by keyboard and by script", async ({ r
 });
 
 test("a single injected jump reaches the server and is not lost to the send throttle", async ({ request, browser }) => {
-  test.setTimeout(120_000);
   const c = await collection(request, "2027-07-04");
   const token = c.join_path.split("#join/")[1];
   const anna = await joined(browser, c.join_path, "Anna", "?simulator=5&noise=0&manual=1", "Springer");
