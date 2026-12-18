@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, openTab, readPad, screenOf, showOnMap } from "../helpers";
+import { chooseTool, closeMenu, openMenu, openTab, readPad, screenOf, showOnMap } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -65,6 +65,7 @@ test("marking a whole area asks how much is still open, marks the rest for every
   const measure = async (page: Page, name: string, key: "collected" | "open" | "controlled") =>
     Number(await area(page, name).getByTestId("area-bar").getAttribute(`data-${key}-m`));
 
+  await chooseTool(anna, "tap");
   // Anna collects Hauptstrasse by tap, so part of Nord is already done.
   const tap = screenOf(anna, center, 8.0, 47.0004);
   await anna.mouse.click(tap.x, tap.y);

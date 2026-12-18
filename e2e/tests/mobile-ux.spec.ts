@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { DEMO_URL } from "../test-env";
-import { interactive, openTab, readPad, screenOf, type SheetTab, skipPositionStep } from "../helpers";
+import { chooseTool, interactive, openTab, readPad, screenOf, type SheetTab, skipPositionStep } from "../helpers";
 
 // The participant page on phones (NFR-4, NFR-5): nothing overlaps, everything can be hit with a
 // thumb, Start does not pretend, marking can be undone in one tap. Real touch emulation.
@@ -212,6 +212,7 @@ test.describe("phone behaviour", () => {
     const collected = async () => Number(await page.getByTestId("overall-progress").getAttribute("data-collected-m"));
     expect(await collected()).toBe(0);
 
+    await chooseTool(page, "tap");
     // Hauptstrasse runs north from 8.0 / 47.0; tap 20 px beside the line (a thumb is not exact).
     const at = screenOf(page, center, 8.0, 47.0004);
     await page.touchscreen.tap(at.x - 20, at.y);

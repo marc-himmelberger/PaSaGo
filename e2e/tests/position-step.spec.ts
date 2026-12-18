@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { openTab, readPad, screenOf } from "../helpers";
+import { chooseTool, openTab, readPad, screenOf } from "../helpers";
 
 // The guided flow after joining: vehicle, then the position step (share the GPS or work by hand),
 // then the area. The choice is remembered per collection on the device.
@@ -150,6 +150,7 @@ test("skip moves on to the area step, manual marking still works, and the switch
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
   const session = await page.evaluate((key) => localStorage.getItem(key), `pasago-session-${c.token}`);
   const view = await (await request.get(`/api/collections/${c.token}`, { headers: { "X-Session": session! } })).json();
+  await chooseTool(page, "tap");
   const at = screenOf(page, view.collection_point, 8.0, 47.0004);
   await page.waitForTimeout(700);
   await page.touchscreen.tap(at.x, at.y);

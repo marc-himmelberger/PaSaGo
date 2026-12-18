@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { readPad, screenOf, sharePosition } from "../helpers";
+import { chooseTool, readPad, screenOf, sharePosition } from "../helpers";
 
 // The server with the fictional demo municipality (see playwright.config.ts).
 test.use({ baseURL: DEMO_URL });
@@ -78,6 +78,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   await expect(status).not.toContainText(/\d/);
 
 
+  await chooseTool(anna.page, "tap");
   // She taps Hauptstrasse. It is stored on the device and shown to her at once.
   const tap = screenOf(anna.page, center, 8.0, 47.0004);
   await anna.page.mouse.click(tap.x, tap.y);
@@ -115,6 +116,7 @@ test("changes and positions made offline are stored, shown as sync status withou
   await expect.poll(async () => (await queued(anna.page)).length, { timeout: 15_000 }).toBe(0);
 
   // Marking the same street again from Ben's side (who saw it Open) does not undo anything.
+  await chooseTool(ben.page, "tap");
   const again = screenOf(ben.page, center, 8.0, 47.0006);
   await ben.page.mouse.click(again.x, again.y);
   await expect(ben.page.getByTestId("mark-noop")).toContainText("nichts geändert");

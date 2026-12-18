@@ -48,6 +48,7 @@ test("the multi-street selection is confirmed with the sheet closed (US 27, FR-2
   const center = await centerOf(request, page, c.token);
 
   await openTab(page, "tools");
+  await page.getByTestId("tool-tap").check();
   await page.getByTestId("multi-toggle").check();
   await page.getByTestId("tab-tools").tap(); // the active tab again closes the sheet
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
@@ -80,6 +81,7 @@ test("the tapped street is named, the nearest street wins and a tap far from any
   const page = await phone(browser, c.join_path);
   const center = await centerOf(request, page, c.token);
   await openTab(page, "tools");
+  await page.getByTestId("tool-tap").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
   await page.waitForTimeout(500); // the sheet eases down

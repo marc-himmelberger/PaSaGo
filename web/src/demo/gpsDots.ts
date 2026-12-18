@@ -12,8 +12,8 @@ export const DOT_COUNT = 25;
 
 const SOURCE = "gps-dots";
 
-/** Starts drawing the dots; `onTruth` receives the true position of the simulated vehicle. Returns the cleanup. */
-export function showGpsDots(map: maplibregl.Map, onTruth: (at: [number, number]) => void): () => void {
+/** Starts drawing the dots; `onTruth` receives the true position and the heading (degrees clockwise from north) of the simulated vehicle. Returns the cleanup. */
+export function showGpsDots(map: maplibregl.Map, onTruth: (at: [number, number], heading: number) => void): () => void {
   const fixes: [number, number][] = [];
   const container = map.getContainer();
   const features = () => ({
@@ -43,8 +43,8 @@ export function showGpsDots(map: maplibregl.Map, onTruth: (at: [number, number])
     });
   };
   const onTrace = (e: Event) => {
-    const { truth, fix } = (e as CustomEvent<Trace>).detail;
-    onTruth(truth);
+    const { truth, fix, heading } = (e as CustomEvent<Trace>).detail;
+    onTruth(truth, heading);
     fixes.push(fix);
     if (fixes.length > DOT_COUNT) fixes.shift();
     ensure();
