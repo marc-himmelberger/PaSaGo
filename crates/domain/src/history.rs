@@ -250,6 +250,33 @@ mod tests {
     }
 
     #[test]
+    fn a_redone_entry_is_normal_again_and_stays_in_place() {
+        let mut log = log();
+        log.push(entry(6, "r", 1, OperationKind::Redo { target: "a".into() }));
+        let state = State::from_log(&log);
+        let h = history(&log, &state, 1);
+        // Still two entries, same order; the undo and the redo are no entries of their own.
+        assert_eq!(
+            h.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+            ["d", "a"]
+        );
+        assert_eq!(h[1].undone, None);
+        assert_eq!(h[1].changes.len(), 1);
+        // Undone again: an undone entry once more.
+        log.push(entry(
+            7,
+            "u2",
+            1,
+            OperationKind::Undo { target: "a".into() },
+        ));
+        let state = State::from_log(&log);
+        assert_eq!(
+            history(&log, &state, 1)[1].undone.as_ref().unwrap().by,
+            "u2"
+        );
+    }
+
+    #[test]
     fn a_multi_street_selection_is_one_entry_undone_as_a_whole() {
         let selection = OperationKind::MarkCollected {
             pieces: [(10, 0), (10, 1), (20, 0)]

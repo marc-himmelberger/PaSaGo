@@ -33,7 +33,7 @@
 <style>
   .slot {
     position: fixed;
-    z-index: 40; /* above every docked bar, the selection bar and the street question */
+    z-index: 60; /* above every docked bar, the selection bar, the street question and the overflow menu pages (the History redo toast) */
     left: 8px;
     right: 64px; /* leaves the map buttons at the right edge free */
     /* Above the attribution button (--attr-clear) and the selection bar (--selection-h): never over a control. */

@@ -155,6 +155,11 @@ pub enum OperationKind {
     /// an operation in the log). Only pieces still in the state that action created are
     /// reverted; the others are skipped and counted (see [`UndoInfo`]).
     Undo { target: String },
+    /// Redoes an undone action of the author's own (the undo of the undo): it restores what
+    /// the undo reverted, and only the pieces still in the state the undo left them in; the
+    /// others were changed meanwhile and are skipped and counted (see [`RedoInfo`]). `target`
+    /// is the id of the original action (the one the History lists), not of the undo.
+    Redo { target: String },
 }
 
 /// An operation as a client sends it: a unique id and what to do.
@@ -230,6 +235,10 @@ pub enum Rejection {
     NotYourAction,
     /// The action was undone before.
     AlreadyUndone,
+    /// A redo names an action that is not undone (or was never undone).
+    NotUndone,
+    /// A redo would restore nothing, because every piece was changed since the undo.
+    NothingToRedo,
 }
 
 /// What [`State::apply`] did.
@@ -268,6 +277,13 @@ pub struct State {
     pub changes: BTreeMap<String, Vec<StatusChange>>,
     /// The actions that were undone, by the id of the undone action.
     pub undone: BTreeMap<String, UndoInfo>,
+    /// The actions that were redone after an undo, by the id of the original action. The entry
+    /// stays when the action is undone again (the next redo replaces it).
+    pub redone: BTreeMap<String, RedoInfo>,
+    /// What an action still stands for after a redo: only the pieces the redo restored, so a
+    /// further undo never touches pieces someone else changed. Replaces `changes` of the action.
+    #[serde(skip)]
+    effective: BTreeMap<String, Vec<StatusChange>>,
     /// The author of every operation with changes (who may undo it).
     #[serde(skip)]
     authors: BTreeMap<String, i64>,
@@ -286,6 +302,16 @@ pub struct UndoInfo {
     /// Id of the undo operation.
     pub by: String,
     pub reverted: usize,
+    pub skipped: usize,
+}
+
+/// What a redo did: the redoing operation and how many pieces it restored or skipped because
+/// they were changed since the undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RedoInfo {
+    /// Id of the redo operation.
+    pub by: String,
+    pub restored: usize,
     pub skipped: usize,
 }
 
@@ -374,6 +400,7 @@ impl State {
                     self.authors.insert(operation.id.clone(), operation.author);
                 }),
             OperationKind::Undo { target } => self.undo(&operation.id, operation.author, target),
+            OperationKind::Redo { target } => self.redo(&operation.id, operation.author, target),
         };
         match result {
             Ok(()) => {
@@ -516,7 +543,11 @@ impl State {
     /// created (PRD FR-34); the rest is skipped. The reverted pieces are recorded as the
     /// changes of the undo operation, like any other action.
     fn undo(&mut self, id: &str, author: i64, target: &str) -> Result<(), Rejection> {
-        let original = match self.changes.get(target) {
+        let original = match self
+            .effective
+            .get(target)
+            .or_else(|| self.changes.get(target))
+        {
             Some(changes) if !changes.is_empty() && self.authors.contains_key(target) => {
                 changes.clone()
             }
@@ -585,6 +616,82 @@ impl State {
                 skipped,
             },
         );
+        self.changes.insert(id.to_owned(), changes);
+        Ok(())
+    }
+
+    /// Restores what the undo of the author's own action `target` reverted (the undo of the
+    /// undo). Only halves still in the status the undo left them in change; a piece with any
+    /// other half is skipped and counted. Nothing restored at all is rejected. The restored
+    /// pieces become the action's effect again, so it can be undone again.
+    fn redo(&mut self, id: &str, author: i64, target: &str) -> Result<(), Rejection> {
+        if !self.authors.contains_key(target) {
+            return Err(Rejection::UnknownAction);
+        }
+        if self.authors.get(target) != Some(&author) {
+            return Err(Rejection::NotYourAction);
+        }
+        let Some(undo_changes) = self
+            .undone
+            .get(target)
+            .map(|info| self.changes_of(&info.by).to_vec())
+        else {
+            return Err(Rejection::NotUndone);
+        };
+        let mut changes = Vec::new();
+        let mut skipped = 0;
+        let mut after = self.pieces.clone();
+        for change in &undo_changes {
+            let sides = change
+                .side
+                .map_or(vec![Side::Left, Side::Right], |side| vec![side]);
+            let piece = PieceRef {
+                way: change.way,
+                index: change.index,
+            };
+            let mut statuses = after.get(&piece).copied().unwrap_or(HalfStatuses::OPEN);
+            // The undo's `after` is the status it left; `before` is what the action had made.
+            let restore: Vec<Side> = sides
+                .iter()
+                .copied()
+                .filter(|side| *statuses.side(*side) == change.after)
+                .collect();
+            if restore.len() < sides.len() {
+                skipped += 1;
+            }
+            if restore.is_empty() {
+                continue;
+            }
+            for side in &restore {
+                *statuses.side(*side) = change.before;
+            }
+            after.insert(piece, statuses);
+            changes.push(StatusChange {
+                way: change.way,
+                index: change.index,
+                side: if restore.len() == 2 {
+                    None
+                } else {
+                    restore.first().copied()
+                },
+                before: change.after,
+                after: change.before,
+            });
+        }
+        if changes.is_empty() {
+            return Err(Rejection::NothingToRedo);
+        }
+        self.pieces = after;
+        self.undone.remove(target);
+        self.redone.insert(
+            target.to_owned(),
+            RedoInfo {
+                by: id.to_owned(),
+                restored: undo_changes.len() - skipped,
+                skipped,
+            },
+        );
+        self.effective.insert(target.to_owned(), changes.clone());
         self.changes.insert(id.to_owned(), changes);
         Ok(())
     }
@@ -1101,6 +1208,222 @@ mod tests {
             (PieceStatus::Open, PieceStatus::Controlled)
         );
         assert_eq!((t.undone["m"].reverted, t.undone["m"].skipped), (0, 1));
+    }
+
+    fn redo(id: &str, author: i64, target: &str) -> Operation {
+        op(
+            id,
+            author,
+            OperationKind::Redo {
+                target: target.to_owned(),
+            },
+        )
+    }
+
+    #[test]
+    fn redo_restores_exactly_what_the_undo_reverted_and_can_be_undone_again() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None), (10, 1, None)]));
+        s.apply(&undo("u", 1, "m"));
+        assert!(s.pieces.is_empty());
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Applied);
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!(
+            status_of(&s, 10, 1),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        // The action is normal again: no longer undone, and the redo is recorded like an action.
+        assert!(!s.undone.contains_key("m"));
+        assert_eq!(
+            s.redone["m"],
+            RedoInfo {
+                by: "r".into(),
+                restored: 2,
+                skipped: 0
+            }
+        );
+        assert_eq!(s.changes_of("r").len(), 2);
+        // Undo, redo, undo: every round trip works.
+        assert_eq!(s.apply(&undo("u2", 1, "m")), Outcome::Applied);
+        assert!(s.pieces.is_empty());
+        assert_eq!(s.apply(&redo("r2", 1, "m")), Outcome::Applied);
+        assert_eq!(s.redone["m"].by, "r2");
+        assert_eq!(s.apply(&undo("u3", 1, "m")), Outcome::Applied);
+        assert!(s.pieces.is_empty());
+    }
+
+    #[test]
+    fn redo_skips_pieces_somebody_else_changed_meanwhile_and_counts_them() {
+        let mut s = State::default();
+        s.apply(&mark(
+            "m",
+            1,
+            &[(10, 0, None), (10, 1, None), (10, 2, None)],
+        ));
+        s.apply(&undo("u", 1, "m"));
+        // Ben collects piece 1 himself while Anna's action is undone.
+        s.apply(&mark("b", 2, &[(10, 1, None)]));
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Applied);
+        assert_eq!((s.redone["m"].restored, s.redone["m"].skipped), (2, 1));
+        assert_eq!(s.changes_of("r").len(), 2);
+        // Undoing it again takes back only what the redo restored, never Ben's piece.
+        s.apply(&undo("u2", 1, "m"));
+        assert_eq!(status_of(&s, 10, 0), (PieceStatus::Open, PieceStatus::Open));
+        assert_eq!(status_of(&s, 10, 2), (PieceStatus::Open, PieceStatus::Open));
+        assert_eq!(
+            status_of(&s, 10, 1),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!((s.undone["m"].reverted, s.undone["m"].skipped), (2, 0));
+    }
+
+    #[test]
+    fn redo_does_not_restore_pieces_the_undo_had_skipped() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None), (10, 1, None)]));
+        controlled(&mut s, 10, 1);
+        s.apply(&undo("u", 1, "m")); // piece 1 was Controlled: skipped
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Applied);
+        assert_eq!((s.redone["m"].restored, s.redone["m"].skipped), (1, 0));
+        assert_eq!(
+            status_of(&s, 10, 1),
+            (PieceStatus::Controlled, PieceStatus::Controlled)
+        );
+    }
+
+    #[test]
+    fn redo_of_a_half_touches_only_that_half() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, Some(Side::Left))]));
+        s.apply(&undo("u", 1, "m"));
+        s.apply(&mark("b", 2, &[(10, 0, Some(Side::Right))]));
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Applied);
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!(s.changes_of("r")[0].side, Some(Side::Left));
+    }
+
+    #[test]
+    fn redo_of_a_control_run_and_of_a_mark_area_works_like_marking() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        s.apply(&op(
+            "c",
+            2,
+            OperationKind::MarkControlled {
+                pieces: vec![PieceTarget {
+                    way: 10,
+                    index: 0,
+                    side: None,
+                }],
+            },
+        ));
+        s.apply(&undo("u", 2, "c"));
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!(s.apply(&redo("r", 2, "c")), Outcome::Applied);
+        assert_eq!(
+            status_of(&s, 10, 0),
+            (PieceStatus::Controlled, PieceStatus::Controlled)
+        );
+        let mut a = State::default();
+        a.apply(&op(
+            "a",
+            1,
+            OperationKind::MarkArea {
+                area_id: 3,
+                pieces: vec![
+                    PieceTarget {
+                        way: 10,
+                        index: 0,
+                        side: None,
+                    },
+                    PieceTarget {
+                        way: 11,
+                        index: 0,
+                        side: None,
+                    },
+                ],
+            },
+        ));
+        a.apply(&undo("u", 1, "a"));
+        assert_eq!(a.apply(&redo("r", 1, "a")), Outcome::Applied);
+        assert_eq!(a.redone["a"].restored, 2);
+    }
+
+    #[test]
+    fn redo_rules_own_undone_restoring_something_and_idempotent() {
+        let mut s = State::default();
+        s.apply(&mark("m", 1, &[(10, 0, None)]));
+        assert_eq!(
+            s.apply(&redo("r", 1, "m")),
+            Outcome::Rejected(Rejection::NotUndone)
+        );
+        assert_eq!(
+            s.apply(&redo("r", 1, "nope")),
+            Outcome::Rejected(Rejection::UnknownAction)
+        );
+        s.apply(&undo("u", 1, "m"));
+        assert_eq!(
+            s.apply(&redo("r", 2, "m")),
+            Outcome::Rejected(Rejection::NotYourAction)
+        );
+        assert_eq!(
+            s.apply(&redo("r", 1, "u")),
+            Outcome::Rejected(Rejection::UnknownAction)
+        );
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Applied);
+        let once = s.clone();
+        assert_eq!(s.apply(&redo("r", 1, "m")), Outcome::Duplicate);
+        assert_eq!(s, once);
+        assert_eq!(
+            s.apply(&redo("r2", 1, "m")),
+            Outcome::Rejected(Rejection::NotUndone)
+        );
+        // Everything was changed by somebody else: nothing to restore.
+        let mut t = State::default();
+        t.apply(&mark("m", 1, &[(10, 0, None)]));
+        t.apply(&undo("u", 1, "m"));
+        t.apply(&mark("b", 2, &[(10, 0, None)]));
+        assert_eq!(
+            t.apply(&redo("r", 1, "m")),
+            Outcome::Rejected(Rejection::NothingToRedo)
+        );
+        assert!(t.undone.contains_key("m"));
+    }
+
+    #[test]
+    fn a_redone_marking_counts_for_the_own_area_again_and_replays_the_same_from_the_log() {
+        let log: Vec<LogEntry> = [
+            mark("m", 1, &[(10, 0, None), (10, 1, None)]),
+            undo("u", 1, "m"),
+            redo("r", 1, "m"),
+            undo("u2", 1, "m"),
+            redo("r2", 1, "m"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, operation)| LogEntry {
+            seq: i as u64 + 1,
+            operation,
+        })
+        .collect();
+        let s = State::from_log(&log);
+        assert_eq!(
+            status_of(&s, 10, 1),
+            (PieceStatus::Collected, PieceStatus::Collected)
+        );
+        assert_eq!(s.collecting_operations().count(), 0); // no vehicle: nothing to count
+        assert!(s.undone.is_empty());
+        let json = serde_json::to_string(&OperationKind::Redo { target: "m".into() }).unwrap();
+        assert_eq!(json, r#"{"type":"redo","target":"m"}"#);
     }
 
     #[test]

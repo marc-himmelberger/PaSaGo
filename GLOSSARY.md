@@ -157,12 +157,16 @@ What a participant did with one tap, drag or run, as one entry in the History an
 _Avoid_: Step, edit, change (a change is what happens to one piece)
 
 **History** (Verlauf):
-A participant's own actions in this browser, newest first, in the Overflow Menu. Each entry can be opened and undone until the collection closes; afterwards the History is read-only.
+A participant's own actions in this browser, newest first, in the Overflow Menu. Each entry can be opened and undone, and an undone entry redone, until the collection closes; afterwards the History is read-only.
 _Avoid_: Journal, recent actions, undo list
 
 **Undo** (Rückgängig machen):
 Takes back one action of one's own, as a new operation in the operation log. It only affects pieces still in the status the action created; the other pieces are skipped and their number is reported.
 _Avoid_: Revert, rollback, delete
+
+**Redo** (Wiederholen):
+Takes back an Undo: re-applies, as a new operation in the operation log, what the undo reverted. It only affects pieces still in the status the undo left them in; the other pieces were changed since and are skipped and their number is reported. The action is then a normal History entry again and can be undone again.
+_Avoid_: Restore, Wiederherstellen, undo the undo, reapply
 
 **Action Log** (Aktionslog):
 The list of every action of a collection with nickname and time, visible to the Platform Admin.

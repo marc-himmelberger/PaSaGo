@@ -30,6 +30,8 @@ export type CollectionState = {
   pieces: Record<string, HalfStatuses>;
   /** Undone actions by id: how many pieces the undo reverted and skipped. */
   undone?: Record<string, { by: string; reverted: number; skipped: number }>;
+  /** Redone actions by id of the original action: pieces restored and skipped. */
+  redone?: Record<string, { by: string; restored: number; skipped: number }>;
 };
 
 /** What an operation does; the same shapes as `domain::oplog::OperationKind`. */
@@ -41,7 +43,8 @@ export type OperationKind =
   | { type: "mark_collected"; pieces: PieceTarget[] }
   | { type: "mark_area"; area_id: number; pieces: PieceTarget[] }
   | { type: "mark_controlled"; pieces: PieceTarget[] }
-  | { type: "undo"; target: string };
+  | { type: "undo"; target: string }
+  | { type: "redo"; target: string };
 
 export type SendResult = { ok: true } | { ok: false; rejected?: string };
 

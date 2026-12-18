@@ -186,6 +186,67 @@ async fn undo_reopens_the_pieces_in_the_piece_table_and_for_everyone() {
     assert_eq!(state["undone"]["m1"]["skipped"], 0);
 }
 
+fn redo(id: &str, target: &str) -> Value {
+    json!({"id": id, "type": "redo", "target": target})
+}
+
+#[tokio::test]
+async fn redo_restores_the_pieces_in_the_piece_table_skips_changed_ones_and_is_idempotent() {
+    let s = setup().await;
+    s.mark(&s.anna, "m1", &[0, 1, 2]).await;
+    s.send(&s.anna, undo("u1", "m1")).await;
+    assert!(s.collected(&s.ben).await.is_empty());
+    // Ben collects piece 1 meanwhile; Anna redoes: 2 restored, 1 skipped.
+    s.mark(&s.ben, "m2", &[1]).await;
+    let (status, body) = s.send(&s.anna, redo("r1", "m1")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(s.collected(&s.ben).await, [0, 1, 2]);
+    let (_, again) = s.send(&s.anna, redo("r1", "m1")).await;
+    assert_eq!(again["duplicate"], true);
+    let state_uri = format!("/api/collections/{}/state", s.token);
+    let (_, state) = s.call("GET", &state_uri, Some(&s.anna), None).await;
+    assert_eq!(state["redone"]["m1"]["restored"], 2);
+    assert_eq!(state["redone"]["m1"]["skipped"], 1);
+    assert!(state["undone"].get("m1").is_none());
+    // Undo again takes back only what the redo restored: Ben's piece stays.
+    assert_eq!(s.send(&s.anna, undo("u2", "m1")).await.0, StatusCode::OK);
+    assert_eq!(s.collected(&s.ben).await, [1]);
+}
+
+#[tokio::test]
+async fn redo_is_refused_for_others_actions_not_undone_ones_and_nothing_to_restore() {
+    let s = setup().await;
+    s.mark(&s.anna, "m1", &[0]).await;
+    let (status, body) = s.send(&s.anna, redo("r0", "m1")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["rejected"], "not_undone");
+    s.send(&s.anna, undo("u1", "m1")).await;
+    let (_, body) = s.send(&s.ben, redo("r1", "m1")).await;
+    assert_eq!(body["rejected"], "not_your_action");
+    let (_, body) = s.send(&s.anna, redo("r2", "nope")).await;
+    assert_eq!(body["rejected"], "unknown_action");
+    s.mark(&s.ben, "m2", &[0]).await;
+    let (status, body) = s.send(&s.anna, redo("r3", "m1")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["rejected"], "nothing_to_redo");
+}
+
+#[tokio::test]
+async fn a_closed_collection_refuses_redo_and_keeps_the_pieces_open() {
+    let s = setup().await;
+    s.mark(&s.anna, "m1", &[0, 1]).await;
+    s.send(&s.anna, undo("u1", "m1")).await;
+    s.store
+        .lock()
+        .unwrap()
+        .set_clock(Arc::new(domain::closing::FixedClock(2_000_000_000)));
+    assert_eq!(
+        s.send(&s.anna, redo("r1", "m1")).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert!(s.collected(&s.anna).await.is_empty());
+}
+
 #[tokio::test]
 async fn nobody_can_undo_an_action_of_another_participant_or_twice() {
     let s = setup().await;

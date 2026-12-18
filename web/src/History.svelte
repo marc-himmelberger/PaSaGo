@@ -6,7 +6,7 @@
   // is closed the list stays visible but cannot be changed. Opened from the overflow menu.
   import { loadDomain } from "./domain";
   import type { CollectionState, OperationLog } from "./oplog";
-  import { undoneText } from "./undo";
+  import { redoAction, undoneText } from "./undo";
   import { sectionsText, type Focus, type FocusSection } from "./historyFocus";
 
   type Change = { way: number; index: number; side?: "left" | "right"; before: string; after: string };
@@ -101,6 +101,13 @@
       message = "Rückgängig machen hat nicht geklappt. Versuche es nochmals.";
     }
   }
+
+  async function redo(e: Entry) {
+    if (closed || !log) return;
+    const result = await redoAction(log, e.id);
+    failed = !result.ok;
+    message = result.text;
+  }
 </script>
 
 <section class="history" data-testid="history">
@@ -120,8 +127,14 @@
               <strong>{LABELS[e.action]}</strong>
               <span data-testid="history-streets">{streetsOf(e)}</span>
             </div>
-            {#if !e.undone && !closed}
-              <button type="button" data-testid="undo" onclick={() => undo(e)}>Rückgängig</button>
+            {#if !closed}
+              {#if e.undone}
+                {#if e.undone.reverted > 0}
+                  <button type="button" data-testid="redo" onclick={() => redo(e)}>Wiederholen</button>
+                {/if}
+              {:else}
+                <button type="button" data-testid="undo" onclick={() => undo(e)}>Rückgängig</button>
+              {/if}
             {/if}
           </div>
           {#if e.undone}<p class="undone" data-testid="history-outcome">{undoneText(e.undone)}</p>{/if}
