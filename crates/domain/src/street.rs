@@ -7,7 +7,7 @@
 //! side chosen as "left" for one piece is the same physical side on all pieces, also where the
 //! street data runs a way the other direction. Pure geometry, no I/O.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde::{Deserialize, Serialize};
 
@@ -36,63 +36,156 @@ fn key(c: Coord) -> (i64, i64) {
     ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64)
 }
 
+/// Pieces of the same name whose loose ends are at most this far apart (metres) are one street:
+/// a roundabout or a small crossing between two stretches is not the end of the street.
+pub const BRIDGE_GAP_M: f64 = 60.0;
+
+type Joint = (i64, i64);
+
+/// Pieces connected through shared end points, each with its direction relative to the first
+/// piece of the component.
+struct Component {
+    members: Vec<(usize, bool)>,
+    /// The loose ends: where only one piece of the component ends, with `true` if it is the
+    /// end the street runs towards (in this component's own frame).
+    loose: Vec<(Coord, bool)>,
+}
+
+fn components(
+    pieces: &[StreetPiece],
+    candidates: &[usize],
+    at: &HashMap<Joint, Vec<usize>>,
+    first: usize,
+) -> Component {
+    let ends = |i: usize| -> Option<(Joint, Joint)> {
+        let g = pieces[i].geometry;
+        Some((key(*g.first()?), key(*g.last()?)))
+    };
+    let allowed: HashSet<usize> = candidates.iter().copied().collect();
+    let mut reversed: HashMap<usize, bool> = HashMap::from([(first, false)]);
+    let mut queue = VecDeque::from([first]);
+    while let Some(i) = queue.pop_front() {
+        let Some((from_key, to_key)) =
+            ends(i).map(|(a, b)| if reversed[&i] { (b, a) } else { (a, b) })
+        else {
+            continue;
+        };
+        for (joint, at_to) in [(to_key, true), (from_key, false)] {
+            for &j in at.get(&joint).into_iter().flatten() {
+                if reversed.contains_key(&j) || !allowed.contains(&j) {
+                    continue;
+                }
+                let Some((jf, _)) = ends(j) else { continue };
+                // At the street-direction end of `i` the next piece starts (runs the same way);
+                // at its start the previous piece ends there. Otherwise it runs against us.
+                reversed.insert(j, (jf == joint) != at_to);
+                queue.push_back(j);
+            }
+        }
+    }
+    let mut used: HashMap<Joint, usize> = HashMap::new();
+    for &i in reversed.keys() {
+        if let Some((a, b)) = ends(i) {
+            *used.entry(a).or_insert(0) += 1;
+            if b != a {
+                *used.entry(b).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut loose = Vec::new();
+    for (&i, &r) in &reversed {
+        let g = pieces[i].geometry;
+        let (Some(&first_c), Some(&last_c)) = (g.first(), g.last()) else {
+            continue;
+        };
+        for (c, is_last) in [(first_c, false), (last_c, true)] {
+            if used.get(&key(c)) == Some(&1) {
+                // The end the street runs towards: the last point, or the first if reversed.
+                loose.push((c, is_last != r));
+            }
+        }
+    }
+    let mut members: Vec<(usize, bool)> = reversed.into_iter().collect();
+    members.sort_unstable();
+    Component { members, loose }
+}
+
+fn gap_m(a: Coord, b: Coord) -> f64 {
+    let dx = (a.lon - b.lon) * a.lat.to_radians().cos() * 111_320.0;
+    let dy = (a.lat - b.lat) * 111_320.0;
+    dx.hypot(dy)
+}
+
 /// All pieces of the street that contains the piece `(way, index)`, ordered by way and index,
 /// with their direction relative to that piece. Empty if the piece does not exist.
 ///
-/// Pieces belong to one street if they are connected through shared end points and have the
-/// same street name; the pieces of one way always belong together, named or not.
+/// Pieces belong to one street if they have the same street name and are connected, directly
+/// through shared end points or over a gap of at most [`BRIDGE_GAP_M`] (a roundabout); the
+/// pieces of one way always belong together, named or not.
 #[must_use]
 pub fn street_of(pieces: &[StreetPiece], way: i64, index: i64) -> Vec<StreetMember> {
     let Some(start) = pieces.iter().position(|p| p.way == way && p.index == index) else {
         return Vec::new();
     };
-    let ends = |p: &StreetPiece| -> Option<((i64, i64), (i64, i64))> {
-        Some((key(*p.geometry.first()?), key(*p.geometry.last()?)))
-    };
-    let mut at: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    let mut at: HashMap<Joint, Vec<usize>> = HashMap::new();
     for (i, p) in pieces.iter().enumerate() {
-        if let Some((a, b)) = ends(p) {
-            at.entry(a).or_default().push(i);
-            if b != a {
-                at.entry(b).or_default().push(i);
+        if let (Some(&a), Some(&b)) = (p.geometry.first(), p.geometry.last()) {
+            at.entry(key(a)).or_default().push(i);
+            if key(b) != key(a) {
+                at.entry(key(b)).or_default().push(i);
             }
         }
     }
-    let same_street = |a: &StreetPiece, b: &StreetPiece| {
-        a.way == b.way || (a.street_name.is_some() && a.street_name == b.street_name)
-    };
-    let mut reversed: HashMap<usize, bool> = HashMap::from([(start, false)]);
-    let mut queue = VecDeque::from([start]);
-    while let Some(i) = queue.pop_front() {
-        let Some((first, last)) = ends(&pieces[i]) else {
+    // Pieces that can belong to the street: the same name (or the same way, for unnamed ones).
+    let name = pieces[start].street_name;
+    let candidates: Vec<usize> = (0..pieces.len())
+        .filter(|&i| {
+            pieces[i].way == pieces[start].way || (name.is_some() && pieces[i].street_name == name)
+        })
+        .collect();
+    // Chains joined at shared end points; the one with the start piece is placed first, the
+    // others join it over gaps, nearest first.
+    let mut taken: HashSet<usize> = HashSet::new();
+    let mut chains: Vec<Component> = Vec::new();
+    let mut ordered = vec![start];
+    ordered.extend(candidates.iter().copied().filter(|&i| i != start));
+    for first in ordered {
+        if taken.contains(&first) {
             continue;
-        };
-        let flipped = reversed[&i];
-        // The ends of the piece in the direction of the street.
-        let (from, to) = if flipped {
-            (last, first)
-        } else {
-            (first, last)
-        };
-        for (joint, at_to) in [(to, true), (from, false)] {
-            for &j in at.get(&joint).into_iter().flatten() {
-                if reversed.contains_key(&j) || !same_street(&pieces[i], &pieces[j]) {
-                    continue;
+        }
+        let rest: Vec<usize> = candidates
+            .iter()
+            .copied()
+            .filter(|i| !taken.contains(i))
+            .collect();
+        let chain = components(pieces, &rest, &at, first);
+        taken.extend(chain.members.iter().map(|m| m.0));
+        chains.push(chain);
+    }
+    let mut placed: Vec<(usize, bool)> = vec![(0, false)]; // (chain, flipped)
+    let mut open: Vec<usize> = (1..chains.len()).collect();
+    loop {
+        let mut best: Option<(f64, usize, bool)> = None;
+        for &c in &open {
+            for &(ce, ckind) in &chains[c].loose {
+                for &(pc, flipped) in &placed {
+                    for &(pe, pkind) in &chains[pc].loose {
+                        let d = gap_m(ce, pe);
+                        if d <= BRIDGE_GAP_M && best.is_none_or(|(bd, ..)| d < bd) {
+                            // Joined at an end the street runs towards on both: it runs against us.
+                            best = Some((d, c, ckind == (pkind != flipped)));
+                        }
+                    }
                 }
-                let Some((jf, _)) = ends(&pieces[j]) else {
-                    continue;
-                };
-                // At the street-direction end of `i` the next piece starts (runs the same way);
-                // at its start the previous piece ends there. Otherwise it runs against us.
-                let starts_here = jf == joint;
-                let same_way = starts_here == at_to;
-                reversed.insert(j, !same_way);
-                queue.push_back(j);
             }
         }
+        let Some((_, c, flip)) = best else { break };
+        placed.push((c, flip));
+        open.retain(|&o| o != c);
     }
-    let mut members: Vec<StreetMember> = reversed
-        .into_iter()
+    let mut members: Vec<StreetMember> = placed
+        .iter()
+        .flat_map(|&(c, flip)| chains[c].members.iter().map(move |&(i, r)| (i, r != flip)))
         .map(|(i, reversed)| StreetMember {
             way: pieces[i].way,
             index: pieces[i].index,
@@ -253,6 +346,51 @@ mod tests {
             p(2, 0, None, vec![c(20.0, 0.0), c(30.0, 0.0)]),
         ];
         assert_eq!(run(&ps, 1, 1), [(1, 0, false), (1, 1, false)]);
+    }
+
+    #[test]
+    fn a_roundabout_between_two_stretches_does_not_split_the_street() {
+        // Mellingerstrasse arrives from the west and leaves to the east; the roundabout (unnamed
+        // or another name) lies between, and the two arms end 25 m apart.
+        let ps = [
+            p(
+                1,
+                0,
+                Some("Mellingerstrasse"),
+                vec![c(0.0, 0.0), c(10.0, 0.0)],
+            ),
+            p(
+                2,
+                0,
+                Some("Roundabout"),
+                vec![c(10.0, 0.0), c(18.0, 8.0), c(35.0, 0.0)],
+            ),
+            p(
+                3,
+                0,
+                Some("Mellingerstrasse"),
+                vec![c(35.0, 0.0), c(45.0, 0.0)],
+            ),
+            // The same street digitised the other way, beyond.
+            p(
+                4,
+                0,
+                Some("Mellingerstrasse"),
+                vec![c(65.0, 0.0), c(45.0, 0.0)],
+            ),
+        ];
+        assert_eq!(run(&ps, 1, 0), [(1, 0, false), (3, 0, false), (4, 0, true)]);
+        assert_eq!(run(&ps, 4, 0), [(1, 0, true), (3, 0, true), (4, 0, false)]);
+    }
+
+    #[test]
+    fn a_gap_that_is_too_wide_or_a_gap_to_another_street_does_not_join() {
+        let ps = [
+            p(1, 0, Some("A"), vec![c(0.0, 0.0), c(10.0, 0.0)]),
+            p(2, 0, Some("A"), vec![c(100.0, 0.0), c(110.0, 0.0)]),
+            p(3, 0, Some("B"), vec![c(15.0, 0.0), c(25.0, 0.0)]),
+        ];
+        assert_eq!(run(&ps, 1, 0), [(1, 0, false)]);
     }
 
     #[test]

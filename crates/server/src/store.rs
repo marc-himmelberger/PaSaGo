@@ -145,6 +145,9 @@ pub struct Area {
     pub border: Option<Vec<BorderVertex>>,
 }
 
+/// The areas of the left and right half of a piece.
+type Halves = [(Side, Option<i64>); 2];
+
 /// Result of [`Store::create_bordered_area`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum BorderOutcome {
@@ -626,7 +629,7 @@ impl Store {
             .map(|a| (a.id, a.polygon.as_slice()))
             .collect();
         // Decided before the polygon takes over the pieces inside it.
-        let halves: Vec<(usize, [(Side, Option<i64>); 2])> = plan
+        let halves: Vec<(usize, Halves)> = plan
             .border_pieces()
             .iter()
             .filter_map(|r| {

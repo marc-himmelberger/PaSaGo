@@ -282,3 +282,75 @@ mod tests {
         assert!(state.contains(r#""team_name":"A""#));
     }
 }
+
+/// The street network of a street data version for drawing area borders along streets (see
+/// `domain::border_route`): snapping a point to a street and the shortest way along streets.
+#[wasm_bindgen]
+pub struct BorderGraph {
+    inner: domain::border_route::StreetGraph,
+}
+
+#[wasm_bindgen]
+impl BorderGraph {
+    /// Builds the network from a JSON list of pieces `{geometry: [[lon, lat]]}`; piece `i` is
+    /// the `i`-th of the list.
+    ///
+    /// # Errors
+    /// If the pieces are not valid JSON of the expected shape.
+    #[wasm_bindgen(constructor)]
+    pub fn new(pieces_json: &str) -> Result<BorderGraph, JsError> {
+        let inner = domain::border_route::graph_from_json(pieces_json)
+            .map_err(|e| JsError::new(&e.to_string()))?;
+        Ok(BorderGraph { inner })
+    }
+
+    /// The street node a position within `max_m` of a street snaps to, as JSON
+    /// `{lon, lat, distance_m}`; `null` if no street is that close.
+    ///
+    /// # Errors
+    /// If the result cannot be serialised.
+    pub fn snap(&self, lon: f64, lat: f64, max_m: f64) -> Result<String, JsError> {
+        domain::border_route::snap_json(&self.inner, lon, lat, max_m)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// The border of JSON vertices `[{lon, lat, snapped}]` resolved against the streets, as
+    /// JSON `{ring, segments: [{kind, coords, pieces: [{piece, reversed}]}]}`.
+    ///
+    /// # Errors
+    /// If the vertices are not valid JSON of the expected shape.
+    pub fn plan(&self, vertices_json: &str, closed: bool) -> Result<String, JsError> {
+        domain::border_route::plan_border_json(&self.inner, vertices_json, closed)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// The halves the border would give its border pieces once saved as a new area (id 0 in
+    /// the result): JSON `[{piece, left, right}]`. `assignments_json` lists the current
+    /// assignment of every piece, `{area_id, left_area_id, right_area_id}`, `areas_json` the
+    /// existing areas `{id, polygon}`.
+    ///
+    /// # Errors
+    /// If an argument is not valid JSON of the expected shape.
+    pub fn preview(
+        &self,
+        vertices_json: &str,
+        assignments_json: &str,
+        areas_json: &str,
+    ) -> Result<String, JsError> {
+        domain::border_route::preview_json(&self.inner, vertices_json, assignments_json, areas_json)
+            .map_err(|e| JsError::new(&e.to_string()))
+    }
+}
+
+/// The pieces of the street that contains a piece, with their direction relative to it (see
+/// `domain::street`): `pieces_json` is a list of `{way, index, street, geometry}`.
+///
+/// # Errors
+/// If the pieces are not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn street_of(pieces_json: &str, way: f64, index: f64) -> Result<String, JsError> {
+    // Way ids stay exact as f64 up to 2^53; OSM way ids are far below.
+    #[allow(clippy::cast_possible_truncation)]
+    domain::street::street_of_json(pieces_json, way as i64, index as i64)
+        .map_err(|e| JsError::new(&e.to_string()))
+}

@@ -46,6 +46,10 @@ _Avoid_: Zone, district, region, route
 A street between two intersections. The group of pieces that one tap marks (within the tapped area).
 _Avoid_: Route, segment, road
 
+**Street** (Strasse):
+The pieces of one street name that are connected (over shared end points, or over a gap of up to 60 m such as a roundabout) – whatever number of OpenStreetMap ways it is split into. What "Ganze Strasse wählen" selects. Not the same as a Street Section.
+_Avoid_: Way (OSM term), road
+
 **Piece** (Stück):
 The smallest unit with a status: a street up to 20 m, or one of the roughly 10 m parts of a longer street.
 _Avoid_: Segment, chunk
@@ -57,6 +61,14 @@ _Avoid_: Side segment
 **Border Piece** (Grenzstück):
 A piece on or near the boundary between two areas, which the Platform Admin can assign individually to one area regardless of the polygons.
 _Avoid_: Edge piece, boundary segment
+
+**Border Street** (Grenzstrasse):
+A street an area's border runs along. Its pieces are Border Pieces; each Half belongs to the area on its side.
+_Avoid_: Boundary street
+
+**Border Point** (Grenzpunkt):
+A point of the border the Platform Admin draws for an area. A snapped point lies on a street (it "rastet ein", see Snapping) and is joined to the next snapped point by the shortest way along the streets; a free point is joined by a straight line.
+_Avoid_: Vertex (in UI texts), corner
 
 **Marking** (Markierung):
 A label of an area layout on a piece or street section – "no house entrances", "not relevant" or "not drivable" – that makes it Excluded in that layout. In the UI the Platform Admin "schliesst ein Stück aus" (Stück ausschliessen) and removes it with "Ausschluss aufheben"; the verb "markieren" is reserved for Mark.

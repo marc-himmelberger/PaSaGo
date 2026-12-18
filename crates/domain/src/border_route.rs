@@ -549,6 +549,87 @@ pub fn plan_border_json(
     serde_json::to_string(&plan_border(graph, &vertices, closed))
 }
 
+#[derive(Deserialize)]
+struct WireAssignment {
+    area_id: Option<i64>,
+    left_area_id: Option<i64>,
+    right_area_id: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct WireArea {
+    id: i64,
+    polygon: Vec<[f64; 2]>,
+}
+
+#[derive(Serialize)]
+struct PreviewHalves {
+    piece: usize,
+    left: Option<i64>,
+    right: Option<i64>,
+}
+
+/// The halves a closed border would give its border pieces as a new area (id 0), for the
+/// editor's preview: the same decision the server takes when the area is saved. Pieces are
+/// those of the graph; `assignments_json` is `[{area_id, left_area_id, right_area_id}]` per
+/// piece and `areas_json` is `[{id, polygon}]`.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+pub fn preview_json(
+    graph: &StreetGraph,
+    vertices_json: &str,
+    assignments_json: &str,
+    areas_json: &str,
+) -> Result<String, serde_json::Error> {
+    let vertices: Vec<BorderVertex> = serde_json::from_str(vertices_json)?;
+    let assignments: Vec<WireAssignment> = serde_json::from_str(assignments_json)?;
+    let areas: Vec<WireArea> = serde_json::from_str(areas_json)?;
+    let rings: Vec<(i64, Vec<Coord>)> = areas
+        .into_iter()
+        .map(|a| {
+            let ring = a
+                .polygon
+                .into_iter()
+                .map(|[lon, lat]| Coord { lon, lat })
+                .collect();
+            (a.id, ring)
+        })
+        .collect();
+    let others: Vec<(i64, &[Coord])> = rings.iter().map(|(id, r)| (*id, r.as_slice())).collect();
+    let plan = plan_border(graph, &vertices, true);
+    let polygon: Vec<Coord> = plan
+        .ring
+        .iter()
+        .map(|&[lon, lat]| Coord { lon, lat })
+        .collect();
+    let halves: Vec<PreviewHalves> = plan
+        .border_pieces()
+        .iter()
+        .filter_map(|r| {
+            let a = assignments.get(r.piece)?;
+            let previous = if a.left_area_id.is_some() || a.right_area_id.is_some() {
+                PieceAssignment::Halves {
+                    left: a.left_area_id,
+                    right: a.right_area_id,
+                }
+            } else {
+                a.area_id
+                    .map_or(PieceAssignment::Unassigned, PieceAssignment::Whole)
+            };
+            match border_assignment(&graph.pieces[r.piece], previous, 0, &polygon, &others)? {
+                PieceAssignment::Halves { left, right } => Some(PreviewHalves {
+                    piece: r.piece,
+                    left,
+                    right,
+                }),
+                _ => None,
+            }
+        })
+        .collect();
+    serde_json::to_string(&halves)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -778,6 +859,35 @@ mod tests {
         assert_eq!(
             border_assignment(&inner, PieceAssignment::Unassigned, 7, &poly, &[]),
             None
+        );
+    }
+
+    #[test]
+    fn the_preview_gives_the_halves_the_server_will_save() {
+        let pieces = village();
+        let g = StreetGraph::new(&pieces);
+        // North of the main street, closed over open country.
+        let vertices = serde_json::to_string(&[
+            v(0.0, 0.0, true),
+            v(60.0, 0.0, true),
+            v(60.0, 80.0, false),
+            v(0.0, 80.0, false),
+        ])
+        .unwrap();
+        let none = serde_json::to_string(&vec![
+            serde_json::json!({"area_id": null, "left_area_id": null, "right_area_id": null});
+            pieces.len()
+        ])
+        .unwrap();
+        let out = preview_json(&g, &vertices, &none, "[]").unwrap();
+        let halves: serde_json::Value = serde_json::from_str(&out).unwrap();
+        let halves = halves.as_array().unwrap();
+        assert_eq!(halves.len(), 6);
+        // The main street runs east: north is left, the new area is 0.
+        assert!(
+            halves
+                .iter()
+                .all(|h| h["left"] == 0 && h["right"].is_null())
         );
     }
 }

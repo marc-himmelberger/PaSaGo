@@ -54,3 +54,18 @@ export async function drawArea(page: Page, map: Locator, name: string, lonWest: 
 
 /** The confirmation dialog that is open right now (every page that can ask has its own, closed ones). */
 export const confirmDialog = (page: Page) => page.locator('dialog[open][data-testid="confirm-dialog"]');
+
+/** The geographic box the editor fits the map to (the extent of the pieces of a municipality). */
+export type Box = { lonMin: number; lonMax: number; latMin: number; latMax: number };
+
+/** Like {@link pointOn}, for any municipality: the map is fitted to the box with 60 px padding. */
+export async function pointOnBox(map: Locator, box: Box, lon: number, lat: number) {
+  const rect = (await map.boundingBox())!;
+  const lonSpan = box.lonMax - box.lonMin;
+  const latSpan = box.latMax - box.latMin;
+  const perDegree = Math.min((rect.height - 120) / (latSpan * LAT_PER_LON), (rect.width - 120) / lonSpan);
+  return {
+    x: rect.width / 2 + (lon - (box.lonMin + box.lonMax) / 2) * perDegree,
+    y: rect.height / 2 - (lat - (box.latMin + box.latMax) / 2) * perDegree * LAT_PER_LON,
+  };
+}

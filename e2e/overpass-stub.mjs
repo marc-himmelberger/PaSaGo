@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 const fixture = (name) => readFileSync(new URL(`../crates/server/tests/fixtures/${name}`, import.meta.url));
 const v1 = fixture("musterhausen_v1.json");
 const junction = fixture("musterhausen_demo_junction.json");
+const crossroads = fixture("musterhausen_crossroads.json");
 const v2 = fixture("musterhausen_v2.json");
 const port = Number(process.argv[2]);
 const requests = new Map();
@@ -20,6 +21,8 @@ createServer((req, res) => {
     const area = /area\(id(?::|%3A)(\d+)/i.exec(body)?.[1] ?? "";
     // A fictional municipality with a T junction in the middle of a piece (demo driving tests).
     if (area.endsWith("626262")) return res.end(junction);
+    // Kreuzdorf: two border streets, each split into two ways digitised in opposite directions.
+    if (area.endsWith("737373")) return res.end(crossroads);
     const count = (requests.get(area) ?? 0) + 1;
     requests.set(area, count);
     res.setHeader("Content-Type", "application/json");

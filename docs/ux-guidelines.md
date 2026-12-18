@@ -20,7 +20,7 @@ Volunteers use PaSaGo a few times a year, outdoors in sunlight, one-handed, ofte
 
 ## Admin layout (decided and tested)
 
-Hash routes under `#admin`: Gemeinden → Gemeinde (Strassendaten, Gebietsaufteilungen, Sammlungen) → Editor / new collection / collection overview / GPS-Diagnose. Controls ≥ 44 px, destructive actions confirm, collection day defaults to today in Switzerland and past days are refused by the server, the collection point is set on the map, the join link has copy, share and QR code. The editor picks the nearest piece and offers previous/next piece and whole-street selection. Dense real data (2590 pieces) is the stress case, not the fictional fixture.
+Hash routes under `#admin`: Gemeinden → Gemeinde (Strassendaten, Gebietsaufteilungen, Sammlungen) → Editor / new collection / collection overview / GPS-Diagnose. Controls ≥ 44 px, destructive actions confirm, collection day defaults to today in Switzerland and past days are refused by the server, the collection point is set on the map, the join link has copy, share and QR code. The editor picks the nearest piece and offers previous/next piece and whole-street selection (a street is the connected chain of pieces with one name, not one OSM way). Areas are drawn as border points that snap to streets within 24 px (blue point: on a street, white: free; solid blue line: along the street, dashed: straight), with a toggle to force free points, undo of the last point and a preview of the border pieces and the area on each side (ADR 0006). Dense real data (2590 pieces) is the stress case, not the fictional fixture.
 
 ## How to review UX (the method that worked)
 

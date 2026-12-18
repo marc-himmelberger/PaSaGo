@@ -1,0 +1,8 @@
+{"version": 0.6, "generator": "hand-written fictional fixture (Kreuzdorf: two border streets, each split into two ways digitised in opposite directions)", "elements": [
+{"type": "way", "id": 2001, "tags": {"highway": "secondary", "name": "Mellingerstrasse"}, "geometry": [{"lat": 47.0005, "lon": 8.0}, {"lat": 47.0005, "lon": 8.001}]},
+{"type": "way", "id": 2002, "tags": {"highway": "secondary", "name": "Mellingerstrasse"}, "geometry": [{"lat": 47.0005, "lon": 8.002}, {"lat": 47.0005, "lon": 8.001}]},
+{"type": "way", "id": 2003, "tags": {"highway": "secondary", "name": "Bremgartenstrasse"}, "geometry": [{"lat": 47.0, "lon": 8.001}, {"lat": 47.0005, "lon": 8.001}]},
+{"type": "way", "id": 2004, "tags": {"highway": "secondary", "name": "Bremgartenstrasse"}, "geometry": [{"lat": 47.001, "lon": 8.001}, {"lat": 47.0005, "lon": 8.001}]},
+{"type": "way", "id": 2005, "tags": {"highway": "residential", "name": "Seeweg"}, "geometry": [{"lat": 47.0001, "lon": 8.0003}, {"lat": 47.0004, "lon": 8.0003}]},
+{"type": "way", "id": 2006, "tags": {"highway": "residential", "name": "Bergweg"}, "geometry": [{"lat": 47.0006, "lon": 8.0016}, {"lat": 47.0009, "lon": 8.0016}]}
+]}
