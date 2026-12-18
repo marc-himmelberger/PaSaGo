@@ -38,42 +38,136 @@ const DEFAULT_DAY: &str = "2099-12-31";
 struct NewDemoCollection {
     /// `YYYY-MM-DD`; defaults to [`DEFAULT_DAY`].
     day: Option<String>,
+    /// One of the demo municipalities (`GET /demo/info`); defaults to the first.
+    municipality: Option<i64>,
+    /// An area layout of that municipality to use; without it a fresh one is made from the data.
+    layout: Option<i64>,
 }
 
-/// What the demo routes know: the store and which municipality demo collections use.
+/// What the demo routes know: the store and which municipalities demo collections use.
 #[derive(Clone)]
 struct DemoState {
     store: crate::web::SharedStore,
-    /// Name of the demo municipality (`PASAGO_DEMO_MUNICIPALITY`), compared without case.
-    selection: Option<String>,
+    /// Names of the demo municipalities (`PASAGO_DEMO_MUNICIPALITY`, comma separated), compared
+    /// without case; empty: see [`demo_municipalities`].
+    selection: Vec<String>,
 }
 
 fn internal<E>(_: E) -> StatusCode {
     StatusCode::INTERNAL_SERVER_ERROR
 }
 
-/// The municipality demo collections are made on: the selected one by name; without selection
-/// the fictional Musterhausen if present, else the first municipality in the database (so a
-/// database with only local data is found without configuration).
-fn demo_municipality(store: &Store, selection: Option<&str>) -> Result<Municipality, StatusCode> {
+/// The municipalities the demo is offered on: the selected ones by name, in the order of the
+/// selection; without selection the fictional Musterhausen if present, else every municipality in
+/// the database (so a database with only local data is found without configuration).
+fn demo_municipalities(
+    store: &Store,
+    selection: &[String],
+) -> Result<Vec<Municipality>, StatusCode> {
     let all = store.municipalities().map_err(internal)?;
-    let found = match selection {
-        Some(name) => all.into_iter().find(|m| m.name.eq_ignore_ascii_case(name)),
-        None => {
-            let (fixture, other): (Vec<_>, Vec<_>) = all
-                .into_iter()
-                .partition(|m| m.osm_relation_id == DEMO_RELATION_ID);
-            fixture.into_iter().chain(other).next()
-        }
-    };
-    found.ok_or(StatusCode::NOT_FOUND)
+    if selection.is_empty() {
+        let (fixture, other): (Vec<_>, Vec<_>) = all
+            .into_iter()
+            .partition(|m| m.osm_relation_id == DEMO_RELATION_ID);
+        return Ok(if fixture.is_empty() { other } else { fixture });
+    }
+    Ok(selection
+        .iter()
+        .filter_map(|name| all.iter().find(|m| m.name.eq_ignore_ascii_case(name)))
+        .cloned()
+        .collect())
 }
 
-/// `GET /demo/info`: which municipality demo collections are made on (for the start page).
+/// The municipality demo collections are made on: the requested one (by id, it must be one of
+/// the demo municipalities), else the first.
+fn demo_municipality(
+    store: &Store,
+    selection: &[String],
+    requested: Option<i64>,
+) -> Result<Municipality, StatusCode> {
+    let mut list = demo_municipalities(store, selection)?;
+    match requested {
+        Some(id) => list.into_iter().find(|m| m.id == id),
+        None => (!list.is_empty()).then(|| list.remove(0)),
+    }
+    .ok_or(StatusCode::NOT_FOUND)
+}
+
+/// Convex hull of the points (Andrew's monotone chain), counter-clockwise, without repeating the
+/// first point. Fewer than three distinct points are returned as they are.
+#[must_use]
+pub fn convex_hull(points: &[Coord]) -> Vec<Coord> {
+    let mut p = points.to_vec();
+    p.sort_by(|a, b| a.lon.total_cmp(&b.lon).then(a.lat.total_cmp(&b.lat)));
+    p.dedup();
+    if p.len() < 3 {
+        return p;
+    }
+    let cross = |o: Coord, a: Coord, b: Coord| {
+        (a.lon - o.lon) * (b.lat - o.lat) - (a.lat - o.lat) * (b.lon - o.lon)
+    };
+    let chain = |points: &mut dyn Iterator<Item = &Coord>| {
+        let mut chain: Vec<Coord> = Vec::new();
+        for &c in points {
+            while chain.len() >= 2
+                && cross(chain[chain.len() - 2], chain[chain.len() - 1], c) <= 0.0
+            {
+                chain.pop();
+            }
+            chain.push(c);
+        }
+        chain.pop();
+        chain
+    };
+    let mut hull = chain(&mut p.iter());
+    hull.extend(chain(&mut p.iter().rev()));
+    hull
+}
+
+/// `GET /demo/info`: the municipalities the demo is offered on, for the start page. `municipality`
+/// is the name of the first (the one demo collections use when none is requested).
 async fn info(State(state): State<DemoState>) -> Result<Json<Value>, StatusCode> {
     let store = state.store.lock().map_err(internal)?;
-    let m = demo_municipality(&store, state.selection.as_deref())?;
-    Ok(Json(json!({ "municipality": m.name })))
+    let list = demo_municipalities(&store, &state.selection)?;
+    let first = list.first().ok_or(StatusCode::NOT_FOUND)?.name.clone();
+    let mut out = Vec::new();
+    for m in &list {
+        let Some(version) = store.versions(m.id).map_err(internal)?.pop() else {
+            continue;
+        };
+        let pieces = store.pieces(version.id).map_err(internal)?;
+        let Some((min, max, _)) = extent(&pieces) else {
+            continue;
+        };
+        let points: Vec<Coord> = pieces
+            .iter()
+            .flat_map(|p| p.geometry.iter().copied())
+            .collect();
+        let has = |name: &str| {
+            pieces
+                .iter()
+                .any(|p| p.street_name.as_deref() == Some(name))
+        };
+        out.push(json!({
+            "id": m.id,
+            "name": m.name,
+            "centre": { "lon": f64::midpoint(min.lon, max.lon), "lat": f64::midpoint(min.lat, max.lat) },
+            "bounds": [min.lon, min.lat, max.lon, max.lat],
+            "outline": convex_hull(&points).iter().map(|c| [c.lon, c.lat]).collect::<Vec<_>>(),
+            "piece_count": pieces.len(),
+            // How the demo layout of this municipality is made (see `add_demo_areas`).
+            "demo_layout": if m.osm_relation_id == DEMO_RELATION_ID {
+                "strips"
+            } else if BORDER_STREETS.iter().all(|s| has(s)) {
+                "border_streets"
+            } else {
+                "quadrants"
+            },
+        }));
+    }
+    Ok(Json(
+        json!({ "municipality": first, "municipalities": out }),
+    ))
 }
 
 /// Four areas (north-west, north-east, south-west, south-east) that together cover the
@@ -140,38 +234,60 @@ fn extent(pieces: &[crate::store::StoredPiece]) -> Option<(Coord, Coord, Coord)>
     Some((min, max, nearest))
 }
 
-/// Creates a collection on the demo municipality with a fresh area layout.
-/// Without admin password: it only exists in demo builds that run in demo mode.
+/// Creates a collection on a demo municipality, with an area layout the caller chose or with a
+/// fresh one made from the data. Without admin password: it only exists in demo builds that run in
+/// demo mode.
 ///
-/// The fictional Musterhausen gets an empty layout, any other (local) municipality four
-/// areas over its bounding box and a collection point on the street nearest to its middle.
+/// The fictional Musterhausen gets three strips, any other (local) municipality the border street
+/// layout or four quadrants, and a collection point on the street nearest to its middle.
 async fn create_collection(
     State(state): State<DemoState>,
     body: Option<Json<NewDemoCollection>>,
 ) -> Result<(StatusCode, Json<Value>), StatusCode> {
-    let day = body
-        .and_then(|Json(b)| b.day)
-        .unwrap_or_else(|| DEFAULT_DAY.to_owned());
+    let request = body.map(|Json(b)| b).unwrap_or_default();
+    let day = request.day.unwrap_or_else(|| DEFAULT_DAY.to_owned());
     if domain::closing::parse_day(&day).is_none() {
         return Err(StatusCode::BAD_REQUEST);
     }
     let mut store = state.store.lock().map_err(internal)?;
-    let municipality = demo_municipality(&store, state.selection.as_deref())?;
-    let layout = store
-        .create_layout(municipality.id, "Demo-Gebietsaufteilung", None)
-        .map_err(internal)?
-        .ok_or(StatusCode::NOT_FOUND)?;
-    let made =
-        add_demo_areas(&mut store, &layout, &municipality, BORDER_STREETS).map_err(internal)?;
-    store
-        .rename_layout(layout.id, made.kind.layout_name())
-        .map_err(internal)?;
-    eprintln!("demo layout: {:?}", made.kind);
-    let point = made.point;
-    match store
+    let municipality = demo_municipality(&store, &state.selection, request.municipality)?;
+    let (layout, kind, point, generated) = if let Some(id) = request.layout {
+        // A layout the caller made (or the template from before): used as it is.
+        let layout = store
+            .layout(id)
+            .map_err(internal)?
+            .filter(|l| l.municipality_id == municipality.id)
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let pieces = store.pieces(layout.version_id).map_err(internal)?;
+        let point = extent(&pieces).map(|(_, _, nearest)| nearest);
+        (layout, "chosen", point, false)
+    } else {
+        let layout = store
+            .create_layout(municipality.id, "Demo-Gebietsaufteilung", None)
+            .map_err(internal)?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let made =
+            add_demo_areas(&mut store, &layout, &municipality, BORDER_STREETS).map_err(internal)?;
+        store
+            .rename_layout(layout.id, made.kind.layout_name())
+            .map_err(internal)?;
+        eprintln!("demo layout: {:?}", made.kind);
+        let kind = match made.kind {
+            LayoutKind::Strips => "strips",
+            LayoutKind::BorderStreets { .. } => "border_streets",
+            LayoutKind::Quadrants => "quadrants",
+        };
+        (layout, kind, made.point, true)
+    };
+    let outcome = store
         .create_collection(layout.id, &day, point, &crate::token::random_hex())
-        .map_err(internal)?
-    {
+        .map_err(internal)?;
+    if generated {
+        // The collection has its own copy of the areas. Keeping the generated layout would fill the
+        // list of the start page with one "Demo-Gebietsaufteilung" per started demo.
+        store.delete_layout(layout.id).map_err(internal)?;
+    }
+    match outcome {
         crate::store::CreateOutcome::Created(c) => Ok((
             StatusCode::CREATED,
             Json(json!({
@@ -179,13 +295,9 @@ async fn create_collection(
                 "join_path": format!("/#join/{}", c.token),
                 "municipality": c.municipality_name,
                 "collection_point": { "lon": c.collection_point.lon, "lat": c.collection_point.lat },
+                "layout": kind,
                 // Where the simulated vehicle starts; `null`: the simulator's own default, which
                 // is the south end of Hauptstrasse in Musterhausen.
-                "layout": match made.kind {
-                    LayoutKind::Strips => "strips",
-                    LayoutKind::BorderStreets { .. } => "border_streets",
-                    LayoutKind::Quadrants => "quadrants",
-                },
                 "simulator_start": point
                     .map(|p| json!({ "lon": p.lon, "lat": p.lat })),
             })),
@@ -395,15 +507,32 @@ impl LayoutKind {
     }
 }
 
-/// `POST /demo/collections` (`{day?}`): a demo collection with a join link, and `GET /demo/info`.
+/// `POST /demo/collections` (`{day?, municipality?, layout?}`): a demo collection with a join link, and `GET /demo/info`.
 /// The caller nests this router under `/api`, and only when the server runs in demo mode
 /// (`PASAGO_DEMO=1`). `selection` is the name of the municipality to use (see
 /// [`demo_municipality`]).
 pub fn router(store: crate::web::SharedStore, selection: Option<String>) -> Router {
+    let selection = selection
+        .iter()
+        .flat_map(|s| s.split(','))
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
     Router::new()
         .route("/demo/collections", post(create_collection))
         .route("/demo/info", get(info))
         .with_state(DemoState { store, selection })
+}
+
+/// The admin routes without the admin password, for the area layout editor on the demo start page
+/// (to be nested under `/api/demo/admin`). A demo server is for local use only: anyone who can
+/// reach it can edit its data. Like [`router`] it only exists in demo builds, and the caller adds
+/// it only in demo mode.
+pub fn admin_router(
+    store: crate::web::SharedStore,
+    source: std::sync::Arc<dyn StreetSource + Send + Sync>,
+) -> Router {
+    crate::admin::router_without_password(store, source)
 }
 
 const DEMO_RELATION_ID: i64 = 424_242;

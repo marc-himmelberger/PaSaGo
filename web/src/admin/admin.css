@@ -264,6 +264,26 @@
   padding-bottom: 0;
 }
 
+/* A row that can be chosen (a radio button with a 44 px target next to its name) */
+.adm .grow {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.adm .choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--tap);
+  cursor: pointer;
+}
+.adm .choice input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
 /* Chips */
 .adm .chip {
   display: inline-flex;

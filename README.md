@@ -53,7 +53,7 @@ pnpm dev:web             # alternative: Vite dev server with hot reload (needs t
 
 The base map comes from our own PMTiles file; see [docs/base-map.md](docs/base-map.md).
 
-### Local demo with the real map of a municipality
+### Local demo with the real map of three municipalities
 
 ```sh
 scripts/demo-local.sh        # first run: downloads, prepares, then serves http://127.0.0.1:3000/#demo
@@ -61,7 +61,7 @@ scripts/demo-local.sh up     # same, but the server keeps running in the backgro
 scripts/demo-local.sh stop   # stops the background server
 ```
 
-Needs Docker, curl and the toolchain above. The first run downloads the Geofabrik extract of Switzerland (about 530 MB, once) and cuts the municipality (default Niederrohrdorf, `PASAGO_DEMO_MUNICIPALITY`) from it; everything lands in the git-ignored folder `local/`, so the repository stays free of real location data. Later runs reuse it. Details and the ODbL notes: [docs/base-map.md](docs/base-map.md).
+Needs Docker, curl and the toolchain above. The first run downloads the Geofabrik extract of Switzerland (about 530 MB, once) and cuts the municipalities Niederrohrdorf, Remetschwil and Oberrohrdorf from it (`PASAGO_DEMO_MUNICIPALITY`, comma separated; a single name starts the demo straight in that municipality). One base map covers all of them. Everything lands in the git-ignored folder `local/`, so the repository stays free of real location data. Later runs reuse it. `/#demo` then shows a map of the municipalities: tap one, choose or edit its area layouts (the layout editor is embedded) and press "Demo starten". **A demo server is for local use only:** to make the embedded editor work without a password it offers the admin routes unprotected under `/api/demo/admin` (demo builds in demo mode only, never in production). Details and the ODbL notes: [docs/base-map.md](docs/base-map.md).
 
 Collections, join links and nicknames: see [docs/collections.md](docs/collections.md).
 

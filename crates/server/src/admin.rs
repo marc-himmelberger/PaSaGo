@@ -90,6 +90,17 @@ struct AdminState {
 /// The admin routes (to be nested under `/api/admin`); all need the password
 /// as `Authorization: Bearer <password>`.
 pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> Router {
+    routes(store, source).layer(middleware::from_fn_with_state(config, require_password))
+}
+
+/// The admin routes WITHOUT the password check, for the local demo (`server::demo::admin_router`,
+/// demo builds in demo mode only). Never nest this in a server that is reachable by others.
+#[cfg(feature = "demo")]
+pub(crate) fn router_without_password(store: SharedStore, source: SharedSource) -> Router {
+    routes(store, source)
+}
+
+fn routes(store: SharedStore, source: SharedSource) -> Router {
     Router::new()
         .route("/municipalities", get(list).post(create))
         .route("/municipalities/{id}/import", post(start_import))
@@ -146,7 +157,6 @@ pub fn router(config: AdminConfig, store: SharedStore, source: SharedSource) -> 
         .route("/collections/{id}/actions", get(actions::list))
         .route("/collections/{id}/close", post(collections::close))
         .route("/collections/{id}/closing", put(collections::set_closing))
-        .layer(middleware::from_fn_with_state(config, require_password))
         .with_state(AdminState { store, source })
 }
 

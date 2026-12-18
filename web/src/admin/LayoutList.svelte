@@ -1,7 +1,7 @@
 <script lang="ts">
   // The area layouts of one municipality (PRD FR-6a, FR-10, FR-10a): create, rename, delete, export,
   // import, and open the editor. Deleting a layout is allowed and leaves existing collections alone.
-  import { onMount } from "svelte";
+  import { onMount, type Snippet } from "svelte";
   import ChangeReview from "./ChangeReview.svelte";
   import ConfirmDialog from "./ConfirmDialog.svelte";
   import { go, paths } from "./route.svelte";
@@ -14,12 +14,26 @@
     hasVersion,
     latestVersion = null,
     onchange,
+    onedit,
+    selected,
+    onselect,
+    extra,
+    compact = false,
   }: {
     municipalityId: number;
     api: Api;
     hasVersion: boolean;
     latestVersion?: number | null;
-    onchange?: (count: number) => void;
+    onchange?: (count: number, layouts: Layout[]) => void;
+    /** Embedded in another page: opens the editor there instead of navigating to its admin route. */
+    onedit?: (layout: Layout) => void;
+    /** Embedded: the layout that is chosen (each row gets a radio button), and the choice callback. */
+    selected?: number | null;
+    onselect?: (layout: Layout) => void;
+    /** Embedded: further rows above the layouts (e.g. a generated layout that is not stored). */
+    extra?: Snippet;
+    /** Embedded in a narrow panel: no export and import. */
+    compact?: boolean;
   } = $props();
 
   let review = $state<(Review & { name: string }) | null>(null);
@@ -35,7 +49,7 @@
     if (res.ok) {
       const list: Layout[] = await res.json();
       layouts = list.sort((a, b) => a.name.localeCompare(b.name, "de-CH", { numeric: true, sensitivity: "base" }));
-      onchange?.(layouts.length);
+      onchange?.(layouts.length, layouts);
     }
   }
 
@@ -48,7 +62,10 @@
     const layout: Layout = await res.json();
     newName = "";
     message = "";
-    go(paths.layout(municipalityId, layout.id));
+    if (onedit) {
+      await refresh();
+      onedit(layout);
+    } else go(paths.layout(municipalityId, layout.id));
   }
 
   async function rename(id: number) {
@@ -113,7 +130,7 @@
 
 <div data-testid="layouts">
   <div class="card-head">
-    <h2 class="step-title">Gebietsaufteilungen</h2>
+    <h2 class={compact ? "" : "step-title"}>Gebietsaufteilungen</h2>
   </div>
 
   {#if layouts.length === 0}
@@ -122,6 +139,7 @@
     </p>
   {/if}
   <ul class="plain list">
+    {@render extra?.()}
     {#each layouts as layout (layout.id)}
       <li data-testid="layout">
         {#if renaming === layout.id}
@@ -135,14 +153,25 @@
           </form>
         {:else}
           <div class="spread">
-            <div>
-              <strong data-testid="layout-name">{layout.name}</strong>
+            <div class="grow">
+              {#if onselect}
+                <label class="choice">
+                  <input type="radio" name="layout-choice" checked={selected === layout.id} onchange={() => onselect(layout)} data-testid="layout-choice" />
+                  <strong data-testid="layout-name">{layout.name}</strong>
+                </label>
+              {:else}
+                <strong data-testid="layout-name">{layout.name}</strong>
+              {/if}
               <p class="muted small">Strassendaten-Version {layout.version.number}, {layout.areas.length} Gebiete</p>
             </div>
             <div class="row">
-              <a class="btn primary" href={paths.layout(municipalityId, layout.id)} data-testid="edit-layout">Bearbeiten</a>
+              {#if onedit}
+                <button type="button" class="btn primary" data-testid="edit-layout" onclick={() => onedit(layout)}>Bearbeiten</button>
+              {:else}
+                <a class="btn primary" href={paths.layout(municipalityId, layout.id)} data-testid="edit-layout">Bearbeiten</a>
+              {/if}
               <button type="button" class="btn" onclick={() => { renaming = layout.id; renameTo = layout.name; }}>Umbenennen</button>
-              <button type="button" class="btn" onclick={() => exportLayout(layout)}>Exportieren</button>
+              {#if !compact}<button type="button" class="btn" onclick={() => exportLayout(layout)}>Exportieren</button>{/if}
               <button type="button" class="btn danger" onclick={() => (deleting = layout)}>Löschen</button>
             </div>
           </div>
@@ -160,12 +189,14 @@
         </label>
         <button type="submit" class="btn primary">Gebietsaufteilung anlegen</button>
       </form>
-      <div>
-        <label class="btn" style="cursor: pointer">
-          Gebietsaufteilung importieren
-          <input type="file" class="sr-only" accept=".json,application/json" onchange={importLayout} data-testid="layout-import" />
-        </label>
-      </div>
+      {#if !compact}
+        <div>
+          <label class="btn" style="cursor: pointer">
+            Gebietsaufteilung importieren
+            <input type="file" class="sr-only" accept=".json,application/json" onchange={importLayout} data-testid="layout-import" />
+          </label>
+        </div>
+      {/if}
     </div>
   {/if}
 

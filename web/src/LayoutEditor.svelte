@@ -55,7 +55,15 @@
     municipalityId,
     municipalityName,
     api,
-  }: { layoutId: number; municipalityId: number; municipalityName: string; api: Api } = $props();
+    onclose,
+  }: {
+    layoutId: number;
+    municipalityId: number;
+    municipalityName: string;
+    api: Api;
+    /** Set when the editor is embedded in another page (no admin breadcrumb): called by "Schliessen". */
+    onclose?: () => void;
+  } = $props();
 
   let map: maplibregl.Map | undefined;
   let mapReady = $state(false);
@@ -64,7 +72,8 @@
   let messageIsError = $state(false);
   let messageTimer: ReturnType<typeof setTimeout> | undefined;
   let fitted = false;
-  let collapsed = $state(false);
+  // Embedded on a phone the map gets the screen; the tools are one tap away.
+  let collapsed = $state(onclose !== undefined && matchMedia("(max-width: 899px)").matches);
 
   let drawing = $state(false);
   let draft = $state<[number, number][]>([]);
@@ -460,16 +469,20 @@
 
 <section class="editor" class:collapsed data-testid="layout-editor">
   <header class="editor-head">
-    <Breadcrumb
-      items={[
-        { label: "Gemeinden", href: paths.home },
-        { label: municipalityName, href: paths.municipality(municipalityId) },
-        { label: detail?.name ?? "Gebietsaufteilung" },
-      ]}
-    />
+    {#if onclose}
+      <p class="embedded-title"><strong>{municipalityName}</strong>: {detail?.name ?? "Gebietsaufteilung"}</p>
+    {:else}
+      <Breadcrumb
+        items={[
+          { label: "Gemeinden", href: paths.home },
+          { label: municipalityName, href: paths.municipality(municipalityId) },
+          { label: detail?.name ?? "Gebietsaufteilung" },
+        ]}
+      />
+    {/if}
     <div class="row">
-      <span class="chip">Strassendaten-Version {detail?.version.number ?? ""}</span>
-      <button type="button" class="btn" onclick={() => go(paths.municipality(municipalityId))}>Schliessen</button>
+      <span class="chip" class:hide-narrow={onclose}>Strassendaten-Version {detail?.version.number ?? ""}</span>
+      <button type="button" class="btn" data-testid="close-editor" onclick={() => (onclose ? onclose() : go(paths.municipality(municipalityId)))}>Schliessen</button>
     </div>
   </header>
 
@@ -661,8 +674,28 @@
   .editor {
     display: flex;
     flex-direction: column;
-    height: calc(100dvh - var(--topbar));
+    height: var(--editor-height, calc(100dvh - var(--topbar)));
     min-height: 0;
+  }
+  .editor-head .row {
+    flex-wrap: nowrap;
+  }
+  @media (max-width: 599px) {
+    .hide-narrow {
+      display: none;
+    }
+    .editor .editor-head {
+      flex-wrap: nowrap;
+      padding: 0 8px 0 12px;
+    }
+  }
+  .embedded-title {
+    margin: 0;
+    padding: 8px 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
   }
   .editor-head {
     display: flex;

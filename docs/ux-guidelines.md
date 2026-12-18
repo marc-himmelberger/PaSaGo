@@ -43,3 +43,7 @@ Hash routes under `#admin`: Gemeinden → Gemeinde (Strassendaten, Gebietsauftei
 ## Known gaps (not yet done)
 
 Border-piece side chooser instead of finger side; manual "kontrolliert" by tap; vertex dragging of saved areas; Swiss date picker (date inputs follow the browser locale); wake-lock and "Fahrer: nicht bedienen" hints; a manifest / standalone mode; WebGL context-loss handling; real-device checks on iOS Safari and Android Chrome.
+
+## Demo start page
+
+`/#demo` with several municipalities: a full-screen map of all of them and a panel (bottom sheet up to 50 % of the height on a phone, 26 rem side panel from 900 px) with the layouts, the embedded layout editor and a docked 56 px "Demo starten". Each municipality is selectable by map tap (44 px reach) and by a button, so the map is not the only way. Embedded on a phone the editor starts with its tools collapsed so the map gets the screen. Checked at 360×640, 390×844 and 1280×800 on the local data (`docs/base-map.md`).

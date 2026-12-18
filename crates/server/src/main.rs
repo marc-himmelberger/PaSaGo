@@ -82,6 +82,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var("PASAGO_OVERPASS_URL")
             .unwrap_or_else(|_| server::overpass::DEFAULT_ENDPOINT.to_owned()),
     ));
+    #[cfg(feature = "demo")]
+    let demo_source = source.clone();
     let admin = server::admin::router(admin_config, store.clone(), source);
     let address = std::env::var("PASAGO_ADDRESS").unwrap_or_else(|_| "127.0.0.1:3000".to_owned());
     let dirs = AppDirs {
@@ -98,9 +100,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Demo collections can only be created by a demo build that runs in demo mode (PRD FR-43).
     #[cfg(feature = "demo")]
     let app = if std::env::var("PASAGO_DEMO").is_ok_and(|v| v == "1") {
+        // The demo start page edits area layouts as admin without typing the password: a demo
+        // server is for local use only (docs/base-map.md).
         app.nest(
             "/api",
-            server::demo::router(store, std::env::var("PASAGO_DEMO_MUNICIPALITY").ok()),
+            server::demo::router(
+                store.clone(),
+                std::env::var("PASAGO_DEMO_MUNICIPALITY").ok(),
+            ),
+        )
+        .nest(
+            "/api/demo/admin",
+            server::demo::admin_router(store, demo_source),
         )
     } else {
         app
