@@ -69,6 +69,7 @@ const overlaps = (a: { x: number; y: number; width: number; height: number }, b:
 /** Switches to the Markieren tab with the several-streets option on and the sheet closed. */
 async function multiWithClosedSheet(page: Page) {
   await openTab(page, "tools");
+  await page.getByTestId("tool-tap").check();
   await page.getByTestId("multi-toggle").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
@@ -139,6 +140,8 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
   expect(Date.now() - started, "lifetime of the toast in ms").toBeLessThanOrEqual(5_500);
 
   // A marking toast (with Rückgängig) and the "no street" toast keep clear of it as well.
+  await expect(page.getByTestId("tab-tools")).toHaveAttribute("aria-selected", "true");
+  await page.getByTestId("tool-tap").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
   await page.waitForTimeout(500);
@@ -159,6 +162,7 @@ test("a tap between two streets asks which one was meant; a clear tap marks at o
   const page = await join(browser, c.join_path);
   const center = await centerOf(request, page, c.token);
   await openTab(page, "tools");
+  await page.getByTestId("tool-tap").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
   await page.waitForTimeout(500);
@@ -254,7 +258,8 @@ test("copy: the Start hint no longer contradicts tap marking, one tap hint every
   await expect(page.getByTestId("run-status")).toContainText("Ohne Start markiert die Fahrt nicht automatisch.");
   await expect(page.getByTestId("run-status")).not.toContainText("nichts markiert");
   await openTab(page, "tools");
-  await expect(page.getByTestId("marking")).toContainText("Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren.");
+  await page.getByTestId("tool-tap").check();
+  await expect(page.getByTestId("marking")).toContainText("Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren");
 });
 
 test("iOS details: no selection or callout on the chrome, no tap flash, join page fits the screen", async ({ request, browser }) => {

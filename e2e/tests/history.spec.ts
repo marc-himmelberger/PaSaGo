@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { login } from "../admin-helpers";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { closeMenu, openMenu, readPad, screenOf, showOnMap } from "../helpers";
+import { chooseTool, closeMenu, openMenu, readPad, screenOf, showOnMap } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -49,6 +49,7 @@ test("the history lists own actions, undoes them for everyone, is read-only afte
   await expect(anna.getByTestId("history-empty")).toBeVisible();
   await closeMenu(anna);
 
+  await chooseTool(anna, "tap");
   // Anna taps Hauptstrasse; it appears in her history, not in Ben's.
   const tap = screenOf(anna, center, 8.0, 47.0004);
   await anna.mouse.click(tap.x, tap.y);
@@ -88,6 +89,7 @@ test("the history lists own actions, undoes them for everyone, is read-only afte
   await expect(anna.getByTestId("map")).toHaveAttribute("data-ready", "true");
     await readPad(anna);
   await expect(anna.getByTestId("map")).toHaveAttribute("data-pieces", /^[1-9]/);
+  await chooseTool(anna, "tap");
   const again = screenOf(anna, center, 8.0, 47.0004);
   // The street data may still be loading after the reload: tapping again is harmless.
   await expect(async () => {

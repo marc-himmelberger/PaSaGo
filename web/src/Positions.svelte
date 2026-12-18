@@ -48,11 +48,16 @@
   /** Diameter of the dot that marks the exact coordinate of a vehicle. */
   const ANCHOR_PX = 14;
   const SEND_MS = 4000;
+  /** Navigation arrow (tip = front, flat back) of the simulated own vehicle; demo only. Drawn pointing north. */
+  const ARROW_SVG = __PASAGO_DEMO__
+    ? '<svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true" data-testid="vehicle-arrow"><path d="M18 3 L31 32 L18 25 L5 32 Z" fill="#0b5cad" stroke="#14202b" stroke-width="5.5" stroke-linejoin="round"/><path d="M18 3 L31 32 L18 25 L5 32 Z" fill="#0b5cad" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></svg>'
+    : "";
 
   let vehicles = $state<VehicleOnMap[]>([]);
   let message = $state("");
   // Demo only (FR-43): the true position of the simulated own vehicle, set by demo/gpsDots.
   let trueAt = $state<[number, number] | undefined>();
+  let trueHeading = $state<number | undefined>();
   const markers = new Map<string, { marker: maplibregl.Marker; element: HTMLElement }>();
   let positionSource: PositionSource | undefined;
   let lastFix: Fix | undefined;
@@ -108,7 +113,10 @@
       void import("./demo/gpsDots").then(({ showGpsDots }) => {
         if (!sharing) return;
         stopDots?.();
-        stopDots = showGpsDots(m, (at) => (trueAt = at));
+        stopDots = showGpsDots(m, (at, heading) => {
+          trueAt = at;
+          trueHeading = heading;
+        });
       });
     }
     positionSource.start(
@@ -147,6 +155,7 @@
     stopDots?.();
     stopDots = undefined;
     trueAt = undefined;
+    trueHeading = undefined;
     lastFix = undefined;
     sharing = false;
   }
@@ -196,6 +205,19 @@
       el.dataset.team = v.team_name;
       el.dataset.icon = v.icon;
       el.dataset.own = String(v.vehicle_id === ownVehicleId);
+      // Demo only (FR-43): the own simulated vehicle is a navigation arrow turned to its heading.
+      if (__PASAGO_DEMO__) {
+        const anchor = el.querySelector(".anchor")!;
+        if (own && trueAt && trueHeading !== undefined) {
+          if (!anchor.firstChild) anchor.innerHTML = ARROW_SVG;
+          el.dataset.arrow = "true";
+          el.dataset.heading = trueHeading.toFixed(1);
+          (anchor.firstChild as SVGElement).style.transform = `rotate(${trueHeading}deg)`;
+        } else {
+          delete el.dataset.arrow;
+          delete el.dataset.heading;
+        }
+      }
       const pin = el.querySelector(".pin")!;
       if (pin.getAttribute("data-icon") !== v.icon) {
         pin.innerHTML = icon(v.icon, 30);
@@ -366,6 +388,19 @@
   :global(.vehicle-marker[data-own="true"] .anchor) {
     background: #0b5cad;
     box-shadow: 0 0 0 1px #0b5cad;
+  }
+  /* Demo: the own simulated vehicle is an arrow; the box keeps the dot's size so the label stays beside it. */
+  :global(.vehicle-marker[data-arrow="true"] .anchor) {
+    position: relative;
+    background: none;
+    border: 0;
+    box-shadow: none;
+    margin-right: 12px;
+  }
+  :global(.vehicle-marker[data-arrow="true"] .anchor svg) {
+    position: absolute;
+    left: -11px;
+    top: -11px;
   }
   :global(.vehicle-marker[data-outdated="true"] .label) {
     background: #e3e7ea;

@@ -126,3 +126,22 @@ export async function showOnMap(page: Page, text: string | RegExp) {
   // Callers go on from the map: close the history page too.
   await closeMenu(page);
 }
+
+/**
+ * Chooses how the map marks (Markieren tab, "Aus" is the default): "tap" (Antippen) or "drag" (Ziehen).
+ * The sheet goes back to the state it had (a sheet that was at peek stays out of the map's way).
+ */
+export async function chooseTool(page: Page, tool: "off" | "tap" | "drag") {
+  const sheet = page.getByTestId("sheet");
+  const wasPeek = (await sheet.getAttribute("data-snap")) === "peek";
+  await openTab(page, "tools");
+  await page.getByTestId(`tool-${tool}`).check();
+  await expect(page.getByTestId(`tool-${tool}`)).toBeChecked();
+  if (wasPeek) {
+    // The active tab again closes the sheet to peek.
+    await page.getByTestId("tab-tools").click();
+    await expect(sheet).toHaveAttribute("data-snap", "peek");
+    await page.waitForTimeout(500); // the sheet eases down
+    await readPad(page);
+  }
+}

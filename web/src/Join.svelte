@@ -110,8 +110,12 @@
   let sharing = $state(false);
   let ownAreaNotice = $state<string | undefined>(undefined);
   let noticeDismissed = $state("");
-  let tool = $state<"tap" | "drag">("tap");
+  // "off" (default): the map only pans; "tap"/"drag" mark. Opening any other tab switches it off again.
+  let tool = $state<"off" | "tap" | "drag">("off");
   let multi = $state(false);
+  $effect(() => {
+    if (tab !== "tools") tool = "off";
+  });
   let selected = $state(0);
   // The map follows the own vehicle while a position is shared; a manual pan pauses it.
   let follow = $state(false);
@@ -563,7 +567,7 @@
           <button type="button" aria-label="Hinweis schliessen" onclick={() => (noticeDismissed = ownAreaNotice ?? "")}>✕</button>
         </p>
       {/if}
-      {#if multi && selected === 0 && !view.closed}
+      {#if multi && tool !== "off" && selected === 0 && !view.closed}
         <p class="banner hint" role="status" data-testid="multi-hint">
           <span>Tippe Strassen an, dann bestätige.</span>
           <button type="button" onclick={() => (multi = false)}>Beenden</button>

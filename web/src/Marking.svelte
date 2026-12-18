@@ -5,7 +5,7 @@
   // Every marking ends in a toast with a one-tap "Rückgängig" (toast.svelte.ts, undo.ts).
   // Progress and the area list live in the page (Join.svelte, Claims.svelte).
   //
-  // Panning and marking: in "Antippen" a tap marks and a drag pans the map. In "Ziehen" a one-finger
+  // Panning and marking: in "Aus" (the default) nothing marks and the map pans. In "Antippen" a tap marks and a drag pans the map. In "Ziehen" a one-finger
   // drag that starts on a street marks the pieces under the finger path (the map does not pan then),
   // also across street changes (domain::range::path_targets). Panning stays possible with a drag that
   // starts next to every street, and with two fingers (a second finger cancels the marking drag and
@@ -16,7 +16,6 @@
   import { HIT_LAYER, piecesNear } from "./map";
   import { showToast } from "./toast.svelte";
   import { portal } from "./portal";
-  import { TAP_HINT } from "./hints";
   import { markedToast } from "./undo";
   import { getLog, type CollectionState, type PieceTarget } from "./oplog";
 
@@ -26,7 +25,7 @@
     map,
     closed,
     me,
-    tool = $bindable("tap"),
+    tool = $bindable("off"),
     streetNames = $bindable({}),
     multi = $bindable(false),
     selected = $bindable(0),
@@ -39,8 +38,8 @@
     closed: boolean;
     /** The participant's id: marks waiting in the offline queue show at once. */
     me: number;
-    /** Tap a section or drag a range (FR-24). */
-    tool?: "tap" | "drag";
+    /** "off": the map only pans (default); "tap" marks a section, "drag" a range (FR-24). */
+    tool?: "off" | "tap" | "drag";
     /** Street names by OSM way id, for the History. */
     streetNames?: Record<number, string>;
     /** Whether several streets are chosen before they are marked (the page shows a hint while none is). */
@@ -198,7 +197,7 @@
   }
 
   async function tap(event: maplibregl.MapMouseEvent) {
-    if (!map || closed || Date.now() < ignoreClicksUntil) return;
+    if (!map || closed || tool !== "tap" || Date.now() < ignoreClicksUntil) return;
     const near = pickAll(event.point);
     if (near.length === 0) {
       clearCandidate();
@@ -274,6 +273,7 @@
   function dragStart(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
     drag = undefined;
     if ("touches" in event.originalEvent && event.originalEvent.touches.length > 1) return endDrag(); // two fingers: pan and zoom
+    if (tool === "off") return;
     void showCandidate(event);
     if (tool !== "drag" || closed) return;
     // A drag that starts on a street marks along the finger; one that starts beside it pans the map.
@@ -403,6 +403,13 @@
   $effect(() => {
     if (!multi && selection.length > 0) clearSelection();
   });
+  // Switching the tool off drops a pending question and a highlighted street.
+  $effect(() => {
+    if (tool === "off") {
+      ask = undefined;
+      clearCandidate();
+    }
+  });
   $effect(() => {
     selected = streetCount;
   });
@@ -430,6 +437,10 @@
     <p class="muted">Die Sammlung ist geschlossen. Du kannst nichts mehr markieren.</p>
   {:else}
     <div class="segment" role="radiogroup" aria-label="So markierst du">
+      <label class="touch seg" class:on={tool === "off"}>
+        <input type="radio" name="tool" value="off" bind:group={tool} data-testid="tool-off" />
+        <span>Aus</span>
+      </label>
       <label class="touch seg" class:on={tool === "tap"}>
         <input type="radio" name="tool" value="tap" bind:group={tool} data-testid="tool-tap" />
         <span>Antippen</span>
@@ -440,8 +451,10 @@
       </label>
     </div>
     <p class="muted hint">
-      {#if tool === "tap"}
-        {TAP_HINT} Die Karte verschiebst du mit dem Finger.
+      {#if tool === "off"}
+        Jetzt verschiebst du nur die Karte: Wähle Antippen oder Ziehen, wenn du Strassen markieren willst.
+      {:else if tool === "tap"}
+        Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren; die Karte verschiebst du mit dem Finger.
       {:else}
         Ziehe mit einem Finger über die Strassen, die du markieren willst, auch um Ecken. Die Karte verschiebst du mit zwei Fingern oder mit einem Zug, der neben einer Strasse beginnt.
       {/if}
@@ -499,7 +512,7 @@
   }
   .segment {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr 1fr 1fr;
     border: 3px solid #0b5cad;
     border-radius: 14px;
     overflow: hidden;

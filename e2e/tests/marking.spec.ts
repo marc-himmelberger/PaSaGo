@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { readPad, screenOf } from "../helpers";
+import { chooseTool, readPad, screenOf } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -72,6 +72,8 @@ test("tapping a street marks it for everyone and the progress bars follow (FR-16
   expect(start.open).toBeGreaterThan(100);
   await expect(ben.getByTestId("area-progress")).toHaveCount(2);
 
+  await chooseTool(anna, "tap");
+  await chooseTool(ben, "tap");
   // Anna taps Hauptstrasse once; Ben sees the whole street collected without doing anything.
   const tapHaupt = screenOf(anna, center, 8.0, 47.0004);
   await anna.mouse.click(tapHaupt.x, tapHaupt.y);

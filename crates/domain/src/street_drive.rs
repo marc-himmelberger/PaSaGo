@@ -481,6 +481,38 @@ mod tests {
     }
 
     #[test]
+    fn a_and_d_stay_left_and_right_of_the_car_after_turning_before() {
+        let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+        // Main street north at x 0; a street west at y 1 meets a second street (x -1) there.
+        let grid = || {
+            StreetFollower::new(&[
+                vec![c(0.0, 0.0), c(0.0, 1.0)],
+                vec![c(0.0, 1.0), c(0.0, 2.0)],
+                vec![c(-1.0, 1.0), c(0.0, 1.0)],
+                vec![c(0.0, 1.0), c(1.0, 1.0)],
+                vec![c(-1.0, 0.0), c(-1.0, 1.0)],
+                vec![c(-1.0, 1.0), c(-1.0, 2.0)],
+            ])
+        };
+        // A (left) at the first crossing: west. A again at the second: south (left of west).
+        let mut f = started(grid());
+        f.drive(1, -1, 111.32 + 20.0);
+        assert!(near(f.heading_deg().unwrap(), 270.0));
+        f.drive(1, -1, 111.32);
+        assert!(
+            near(f.heading_deg().unwrap(), 180.0),
+            "{:?}",
+            f.heading_deg()
+        );
+        // D (right) at the first crossing: east. D at the second would go south (right of east),
+        // and after A then D the car faces north again (west, then right of west is north).
+        let mut g = started(grid());
+        g.drive(1, -1, 111.32 + 20.0);
+        g.drive(1, 1, 111.32);
+        assert!(near(g.heading_deg().unwrap(), 0.0), "{:?}", g.heading_deg());
+    }
+
+    #[test]
     fn backwards_returns_along_the_street_and_stops_at_the_dead_end() {
         let mut f = started(crossing());
         f.drive(1, 0, 60.0);
