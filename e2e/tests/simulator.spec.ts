@@ -20,6 +20,7 @@ test("a simulated vehicle is steered with the keyboard and appears live for othe
   await page.getByRole("button", { name: "Beitreten" }).click();
   await page.getByTestId("new-vehicle").click();
   await expect(page.getByTestId("team-name")).toHaveValue("DemOkto");
+  await expect(page.getByTestId("icon-octopus")).toHaveAttribute("aria-checked", "true");
   await page.getByTestId("team-name").fill("Simulierte Raben");
   await page.getByTestId("icon-owl").click();
   await page.getByRole("button", { name: "Anlegen" }).click();

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { openMenu } from "../helpers";
+import { openMenu, skipPositionStep } from "../helpers";
 
 test.use({ baseURL: DEMO_URL });
 
@@ -43,6 +43,7 @@ test("the overflow menu ranks all areas by progress with their claiming vehicles
   await page.getByTestId("icon-owl").click();
   await page.getByRole("button", { name: "Anlegen" }).click();
   await expect(page.getByTestId("vehicle").filter({ hasText: "Rote Raben" })).toHaveCount(1);
+  await skipPositionStep(page);
   await page.getByTestId("claim-area").filter({ hasText: "Nord" }).getByTestId("claim-button").click();
 
   // Collect every piece of Süd through the operation log, as a tap would.
