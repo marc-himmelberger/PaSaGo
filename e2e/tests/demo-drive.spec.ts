@@ -130,6 +130,8 @@ test("A at a junction in the middle of a piece turns into the side street, and m
   expect(lat).toBeLessThanOrEqual(47.0009 + 1e-7);
   // Querstrasse up to the junction counts as driven.
   await expect.poll(() => collectedOf(page, c.token, 1101), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+  // The turn does not stop the marking: Stichweg is driven and marked too (it joins in the middle of a piece).
+  await expect.poll(() => collectedOf(page, c.token, 1102), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
 
   // S backs down Stichweg; D then turns right as seen from the travel direction (south): west.
   await page.evaluate(() => window.pasagoScript.drive([{ keys: "sd", ticks: 30 }]));

@@ -20,6 +20,7 @@ use std::collections::HashMap;
 
 use petgraph::algo::astar;
 use petgraph::graph::{NodeIndex, UnGraph};
+use petgraph::visit::EdgeRef;
 use rstar::primitives::{GeomWithData, Line};
 use rstar::{AABB, RTree};
 
@@ -55,15 +56,21 @@ const METRES_PER_DEGREE: f64 = 111_320.0;
 type Point = [f64; 2];
 type SegmentItem = GeomWithData<Line<Point>, (usize, usize)>;
 
+/// One stretch of a piece between two graph nodes (its ends and the vertices it shares with
+/// other pieces). `from_m` / `to_m` are the distances along the piece at the edge's source and
+/// target node.
 #[derive(Debug, Clone, Copy)]
 struct EdgeData {
     piece: usize,
     length_m: f64,
+    from_m: f64,
+    to_m: f64,
 }
 
 /// The piece network of one street data version, prepared for snapping and
 /// shortest paths. Piece `i` is the `i`-th geometry given to [`new`](Self::new);
-/// pieces that share an end point (the same coordinate) are connected.
+/// pieces that share a vertex (the same coordinate) are connected there, also when that vertex
+/// is in the middle of a piece (a side street that starts at a vertex of a longer piece).
 pub struct PieceNetwork {
     origin: Coord,
     pieces: Vec<PieceShape>,
@@ -76,8 +83,25 @@ struct PieceShape {
     /// Distance along the piece at each point.
     cumulative: Vec<f64>,
     length_m: f64,
-    start: NodeIndex,
-    end: NodeIndex,
+    /// Graph nodes on the piece in ascending distance along it: both ends and the vertices
+    /// shared with other pieces.
+    nodes: Vec<(f64, NodeIndex)>,
+}
+
+impl PieceShape {
+    /// The graph nodes next to a position on the piece: the nearest one at or before it and the
+    /// nearest one at or after it (one node twice if the position is exactly on it).
+    fn neighbour_nodes(&self, along_m: f64) -> Vec<(f64, NodeIndex)> {
+        let before = self.nodes.iter().rev().find(|&&(m, _)| m <= along_m);
+        let after = self.nodes.iter().find(|&&(m, _)| m >= along_m);
+        let mut out: Vec<(f64, NodeIndex)> = Vec::with_capacity(2);
+        for n in [before, after].into_iter().flatten() {
+            if !out.contains(n) {
+                out.push(*n);
+            }
+        }
+        out
+    }
 }
 
 impl PieceNetwork {
@@ -93,11 +117,18 @@ impl PieceNetwork {
             .unwrap_or(Coord { lon: 0.0, lat: 0.0 });
         let mut graph = UnGraph::new_undirected();
         let mut nodes: HashMap<(i64, i64), NodeIndex> = HashMap::new();
-        let mut node_at = |c: Coord, graph: &mut UnGraph<(), EdgeData>| {
-            #[allow(clippy::cast_possible_truncation)]
-            let key = ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64);
-            *nodes.entry(key).or_insert_with(|| graph.add_node(()))
-        };
+        #[allow(clippy::cast_possible_truncation)]
+        let key = |c: Coord| ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64);
+        // How many pieces use each vertex: a vertex of two or more pieces is a junction.
+        let mut users: HashMap<(i64, i64), usize> = HashMap::new();
+        for piece in pieces.iter().filter(|p| p.len() >= 2) {
+            let mut seen: Vec<(i64, i64)> = piece.iter().map(|&c| key(c)).collect();
+            seen.sort_unstable();
+            seen.dedup();
+            for k in seen {
+                *users.entry(k).or_insert(0) += 1;
+            }
+        }
         let mut shapes = Vec::with_capacity(pieces.len());
         let mut segments = Vec::new();
         for (index, piece) in pieces.iter().enumerate() {
@@ -108,22 +139,40 @@ impl PieceNetwork {
                 cumulative.push(last + dist(w[0], w[1]));
             }
             let length_m = cumulative.last().copied().unwrap_or(0.0);
-            let (first, last) = (piece.first().copied(), piece.last().copied());
-            let (start, end) = match (first, last) {
-                (Some(a), Some(b)) if points.len() >= 2 => {
-                    (node_at(a, &mut graph), node_at(b, &mut graph))
+            let mut on_piece: Vec<(f64, NodeIndex)> = Vec::new();
+            if points.len() >= 2 && length_m > 0.0 {
+                let last_vertex = piece.len() - 1;
+                for (i, &c) in piece.iter().enumerate() {
+                    let k = key(c);
+                    let junction =
+                        i == 0 || i == last_vertex || users.get(&k).copied().unwrap_or(0) >= 2;
+                    if !junction {
+                        continue;
+                    }
+                    let node = *nodes.entry(k).or_insert_with(|| graph.add_node(()));
+                    // A piece that touches itself would give a zero-length edge: skip repeats.
+                    if on_piece
+                        .last()
+                        .is_none_or(|&(m, n)| n != node || (cumulative[i] - m).abs() > 0.0)
+                    {
+                        on_piece.push((cumulative[i], node));
+                    }
                 }
-                _ => (NodeIndex::end(), NodeIndex::end()),
-            };
-            if length_m > 0.0 {
-                graph.add_edge(
-                    start,
-                    end,
-                    EdgeData {
-                        piece: index,
-                        length_m,
-                    },
-                );
+                for w in on_piece.windows(2) {
+                    let length = w[1].0 - w[0].0;
+                    if length > 0.0 {
+                        graph.add_edge(
+                            w[0].1,
+                            w[1].1,
+                            EdgeData {
+                                piece: index,
+                                length_m: length,
+                                from_m: w[0].0,
+                                to_m: w[1].0,
+                            },
+                        );
+                    }
+                }
                 for (s, w) in points.windows(2).enumerate() {
                     segments.push(GeomWithData::new(Line::new(w[0], w[1]), (index, s)));
                 }
@@ -132,8 +181,7 @@ impl PieceNetwork {
                 points,
                 cumulative,
                 length_m,
-                start,
-                end,
+                nodes: on_piece,
             });
         }
         Self {
@@ -219,14 +267,12 @@ impl PieceNetwork {
         }
         let (a, b) = (&self.pieces[from.piece], &self.pieces[to.piece]);
         let mut best: Option<(f64, Route)> = None;
-        for (a_end, a_node, a_leave) in [
-            (0.0, a.start, from.along_m),
-            (a.length_m, a.end, a.length_m - from.along_m),
-        ] {
-            for (b_end, b_node, b_arrive) in [
-                (0.0, b.start, to.along_m),
-                (b.length_m, b.end, b.length_m - to.along_m),
-            ] {
+        // Leave the start piece at the node before or after the position, and enter the target
+        // piece at the node before or after it.
+        for &(a_at, a_node) in &a.neighbour_nodes(from.along_m) {
+            let a_leave = (a_at - from.along_m).abs();
+            for &(b_at, b_node) in &b.neighbour_nodes(to.along_m) {
+                let b_arrive = (b_at - to.along_m).abs();
                 let budget = best.as_ref().map_or(max_m, |(c, _)| c.min(max_m));
                 let rest = budget - a_leave - b_arrive;
                 if rest < 0.0 {
@@ -245,18 +291,25 @@ impl PieceNetwork {
                 if between > rest || best.as_ref().is_some_and(|(c, _)| total >= *c) {
                     continue;
                 }
-                let mut spans = vec![(from.piece, from.along_m, a_end)];
-                for pair in nodes.windows(2) {
+                let mut spans = vec![(from.piece, from.along_m, a_at)];
+                let mut here = a_node;
+                for &next in nodes.iter().skip(1) {
                     if let Some(edge) = self
                         .graph
-                        .edges_connecting(pair[0], pair[1])
-                        .map(|e| *e.weight())
-                        .min_by(|x, y| x.length_m.total_cmp(&y.length_m))
+                        .edges_connecting(here, next)
+                        .min_by(|x, y| x.weight().length_m.total_cmp(&y.weight().length_m))
                     {
-                        spans.push((edge.piece, 0.0, edge.length_m));
+                        let w = edge.weight();
+                        let forward = edge.source() == here;
+                        spans.push(if forward {
+                            (w.piece, w.from_m, w.to_m)
+                        } else {
+                            (w.piece, w.to_m, w.from_m)
+                        });
                     }
+                    here = next;
                 }
-                spans.push((to.piece, b_end, to.along_m));
+                spans.push((to.piece, b_at, to.along_m));
                 best = Some((total, Route { spans }));
             }
         }
@@ -487,6 +540,68 @@ mod tests {
     }
 
     const EAST_200: &[(f64, f64)] = &[(0.0, 0.0), (200.0, 0.0)];
+
+    /// A side street that starts at a vertex in the middle of a main street piece (as OSM
+    /// junctions do: the pieces are cut every ~10 m, not at the junctions).
+    #[test]
+    fn turning_into_a_side_street_marks_the_side_street() {
+        let (net, ranges) = network(&[
+            &[(0.0, 0.0), (45.0, 0.0), (100.0, 0.0)],
+            &[(45.0, 0.0), (45.0, 60.0)],
+        ]);
+        let (main, side) = (ranges[0].clone(), ranges[1].clone());
+        let mut fixes = Vec::new();
+        // East along the main street at 10 m/s up to the junction, then north into the side street.
+        for i in 0..=4 {
+            fixes.push((f64::from(i), fix_at(f64::from(i) * 10.0, 0.0)));
+        }
+        for i in 1..=5 {
+            fixes.push((4.5 + f64::from(i), fix_at(45.0, f64::from(i) * 10.0)));
+        }
+        let marked = interpret_track(&net, &fixes);
+        assert!(
+            side.clone().any(|p| marked.contains(&p)),
+            "the side street is not marked: {marked:?}, main {main:?}, side {side:?}"
+        );
+    }
+
+    #[test]
+    fn turning_with_noisy_fixes_still_marks_the_side_street() {
+        let (net, ranges) = network(&[
+            &[(0.0, 0.0), (45.0, 0.0), (100.0, 0.0)],
+            &[(45.0, 0.0), (45.0, 100.0)],
+        ]);
+        let side = ranges[1].clone();
+        for seed in 1..=20 {
+            let mut v = SimulatedVehicle::new(
+                at(0.0, 0.0).lon,
+                at(0.0, 0.0).lat,
+                10.0,
+                PositionNoise::new(seed, 5.0),
+            );
+            let mut i = TrackInterpreter::new();
+            // 45 m east (4.5 s), then north: the true position turns on the spot.
+            for t in 0..16 {
+                let f = v.fix();
+                i.push(&net, f64::from(t), &f);
+                match t {
+                    0..=3 => v.drive(1, 0, 1.0),
+                    // The last 5 m to the junction, then north.
+                    4 => {
+                        v.drive(1, 0, 0.5);
+                        v.drive(0, 1, 0.5);
+                    }
+                    _ => v.drive(0, 1, 1.0),
+                }
+            }
+            let marked = i.driven_pieces(&net);
+            let on_side = side.clone().filter(|p| marked.contains(p)).count();
+            assert!(
+                on_side >= 5,
+                "seed {seed}: {on_side} side pieces, marked {marked:?}"
+            );
+        }
+    }
 
     #[test]
     fn driving_along_a_street_marks_all_its_pieces() {
