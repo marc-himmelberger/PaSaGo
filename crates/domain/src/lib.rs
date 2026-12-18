@@ -5,6 +5,7 @@
 
 pub mod area_marking;
 pub mod border_layout;
+pub mod border_route;
 pub mod closing;
 pub mod history;
 pub mod interpretation;
@@ -16,6 +17,7 @@ pub mod range;
 pub mod ranking;
 pub mod run;
 pub mod simulation;
+pub mod street;
 pub mod street_drive;
 pub mod tap;
 
