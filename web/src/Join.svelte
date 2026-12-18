@@ -16,6 +16,7 @@
   import Vehicles from "./Vehicles.svelte";
   import VehicleIcon from "./VehicleIcon.svelte";
   import Positions from "./Positions.svelte";
+  import PositionStep from "./PositionStep.svelte";
   import Claims from "./Claims.svelte";
   import Marking from "./Marking.svelte";
   import Run from "./Run.svelte";
@@ -157,15 +158,32 @@
   const myVehicle = $derived(view ? current.vehicles.find((v) => v.members.includes(view!.me.id)) : undefined);
   const myClaim = $derived(myVehicle ? current.claims[myVehicle.id] : undefined);
   const myArea = $derived(view?.areas.find((a) => a.id === myClaim));
+  // The position step (between vehicle and area) is on the vehicle page. The choice is UI flow
+  // state only: remembered per collection on this device, like the session.
+  const positionKey = $derived(`pasago-position-${token}`);
+  let positionChoice = $state<"shared" | "skipped" | undefined>(undefined);
+  // While the step itself waits for the first position, sharing is on but the step is still open.
+  let stepBusy = $state(false);
+  const positionDecided = $derived(positionChoice !== undefined || (sharing && !stepBusy));
+  const positionPending = $derived(!!myVehicle && !positionDecided && !!view && !view.closed);
+  const steps = $derived(view && view.areas.length > 0 ? 3 : 2);
   const nextStep = $derived<Tab | null>(
-    !view || view.closed ? null : !myVehicle ? "vehicle" : view.areas.length > 0 && myClaim === undefined ? "areas" : null,
+    !view || view.closed
+      ? null
+      : !myVehicle || positionPending
+        ? "vehicle"
+        : view.areas.length > 0 && myClaim === undefined
+          ? "areas"
+          : null,
   );
   // Map buttons, toasts and the selection bar sit above the sheet; over a full sheet the toast sits on its bottom edge.
   const lift = $derived(wide || snap === "full" ? 0 : Math.max(0, Math.min(sheetPx, zoneHeight - 72)));
   // A guided step is only as tall as its card (and the first area in step 2), so the map keeps its share.
   const fitTo = $derived(
     nextStep === "vehicle" && tab === "vehicle"
-      ? '[data-testid="next-step-vehicle"]'
+      ? positionPending
+        ? '[data-testid="next-step-position"]'
+        : '[data-testid="next-step-vehicle"]'
       : nextStep === "areas" && tab === "areas"
         ? '[data-testid="claim-area"]'
         : undefined,
@@ -353,7 +371,19 @@
 
   /** After the vehicle comes the area (if the collection has some); else the position stays in view. */
   function vehicleDone() {
-    if (view && view.areas.length > 0) tab = "areas";
+    // Without a decision about the position the position step comes next; else the area.
+    if (view && view.areas.length > 0 && positionDecided) tab = "areas";
+  }
+
+  function decidePosition(choice: "shared" | "skipped") {
+    positionChoice = choice;
+    try {
+      localStorage.setItem(positionKey, choice);
+    } catch {
+      // Asked again after a reload.
+    }
+    if (view && view.areas.length > 0 && myClaim === undefined) tab = "areas";
+    else snap = "peek";
   }
 
   function claimDone() {
@@ -372,6 +402,12 @@
 
   onMount(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
+    try {
+      const choice = localStorage.getItem(positionKey);
+      if (choice === "shared" || choice === "skipped") positionChoice = choice;
+    } catch {
+      // Not remembered.
+    }
     try {
       hintShown = localStorage.getItem(hintKey) === "1";
     } catch {
@@ -549,7 +585,7 @@
       bind:snap
       bind:px={sheetPx}
       bind:zoneHeight
-      scrollKey={tab}
+      scrollKey={positionPending ? `${tab}-position` : tab}
       {fitTo}
       keepMap={wide ? undefined : 0.4}
     >
@@ -581,9 +617,19 @@
           participants={view.participants}
           refresh={loadView}
           closed={view.closed}
-          steps={view.areas.length > 0 ? 2 : 1}
+          {steps}
+          {positionDecided}
           onVehicle={vehicleDone}
         >
+          {#snippet positionStep()}
+            <PositionStep
+              bind:busy={stepBusy}
+              {steps}
+              share={async () => (await positions?.share()) ?? "unavailable"}
+              onShared={() => decidePosition("shared")}
+              onSkip={() => decidePosition("skipped")}
+            />
+          {/snippet}
           {#snippet positionSection()}
             <Positions
               bind:this={positions}

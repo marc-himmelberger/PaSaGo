@@ -52,6 +52,7 @@ async function newVehicle(page: Page) {
   await page.getByTestId("team-name").fill("Rote Raben");
   await page.getByRole("button", { name: "Anlegen" }).tap();
   await expect(page.getByTestId("tab-vehicle")).toContainText("Rote Raben");
+  await page.getByTestId("position-skip").tap();
 }
 
 async function centerOf(request: APIRequestContext, page: Page, token: string) {

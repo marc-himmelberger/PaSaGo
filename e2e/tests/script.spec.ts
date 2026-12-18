@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { sharePosition } from "../helpers";
+import { sharePosition, skipPositionStep } from "../helpers";
 
 // PRD FR-42: a script plays through a collection with the simulator, without manual input.
 // Demo flavour of the page and demo server (see playwright.config.ts).
@@ -48,6 +48,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
     await page.getByTestId("icon-owl").click();
     await page.getByRole("button", { name: "Anlegen" }).click();
     await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
+    await skipPositionStep(page);
     await page.getByTestId("claim-area").filter({ hasText: "Mitte" }).getByTestId("claim-button").click();
     await expect(page.getByTestId("claim-area").filter({ hasText: "Mitte" }).getByTestId("claimants")).toContainText(team);
   }

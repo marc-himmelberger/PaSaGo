@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { DEMO_URL } from "../test-env";
-import { interactive, openTab, readPad, screenOf, type SheetTab } from "../helpers";
+import { interactive, openTab, readPad, screenOf, type SheetTab, skipPositionStep } from "../helpers";
 
 // The participant page on phones (NFR-4, NFR-5): nothing overlaps, everything can be hit with a
 // thumb, Start does not pretend, marking can be undone in one tap. Real touch emulation.
@@ -46,6 +46,7 @@ async function setUp(page: Page) {
   await page.getByTestId("new-vehicle").tap();
   await page.getByTestId("team-name").fill("Rote Raben");
   await page.getByRole("button", { name: "Anlegen" }).tap();
+  await skipPositionStep(page);
   await expect(page.getByTestId("claims")).toBeVisible();
   await page.getByTestId("claim-button").first().tap();
   await page.getByTestId("tab-tools").tap(); // collapses nothing: the tools page of the sheet

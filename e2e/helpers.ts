@@ -60,14 +60,26 @@ export function interactive(page: Page): Locator {
   return page.locator("button, a[href], input, [role=button], summary, select, textarea").filter({ visible: true });
 }
 
-/** Switches the position sharing on from the vehicle page of the sheet. */
+/**
+ * Switches the position sharing on: with "Ja, GPS nutzen" while the guided position step is open,
+ * else with "Position teilen" on the vehicle page of the sheet.
+ */
 export async function sharePosition(page: Page) {
   // The sheet may still be settling (the first state of the collection can move it); open the
   // vehicle page again until the button can be tapped.
   await expect(async () => {
     await openTab(page, "vehicle");
-    await page.getByTestId("share-position").click({ timeout: 3_000 });
+    const step = page.getByTestId("position-yes");
+    if (await step.isVisible()) await step.click({ timeout: 3_000 });
+    else await page.getByTestId("share-position").click({ timeout: 3_000 });
   }).toPass({ timeout: 30_000 });
+}
+
+/** Answers the guided position step with "Überspringen (nur von Hand)" (the area step follows). */
+export async function skipPositionStep(page: Page) {
+  await expect(page.getByTestId("next-step-position")).toBeVisible();
+  await page.getByTestId("position-skip").click();
+  await expect(page.getByTestId("next-step-position")).toHaveCount(0);
 }
 
 /** Switches the position sharing off again. */

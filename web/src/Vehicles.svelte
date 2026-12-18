@@ -16,8 +16,10 @@
     refresh,
     closed = false,
     positionSection,
+    positionStep,
+    positionDecided = true,
     onVehicle,
-    steps = 2,
+    steps = 3,
   }: {
     token: string;
     session: () => string;
@@ -28,9 +30,13 @@
     closed?: boolean;
     /** The position switch: right under the own vehicle, else further down (one instance, never remounted). */
     positionSection?: Snippet;
+    /** The guided position step, shown first (above the own vehicle) until the participant decided. */
+    positionStep?: Snippet;
+    /** Whether the participant decided about sharing (the permanent section appears then). */
+    positionDecided?: boolean;
     /** Called when the participant got a vehicle (created or joined). */
     onVehicle?: () => void;
-    /** How many steps the first use has: vehicle, then area (1 when the collection has no areas). */
+    /** How many steps the first use has: vehicle, position, area (2 without areas). */
     steps?: number;
   } = $props();
 
@@ -76,6 +82,8 @@
 
   /** A free icon, chosen at random, so a new team needs one tap less. */
   function freeIcon(): VehicleIconId | "" {
+    // Demo builds preselect the octopus (with the prefilled team name) unless it is taken.
+    if (__PASAGO_DEMO__ && !taken.has("octopus")) return "octopus";
     const free = VEHICLE_ICONS.filter((i) => !taken.has(i.id));
     return free.length ? free[Math.floor(Math.random() * free.length)].id : "";
   }
@@ -121,7 +129,7 @@
     </div>
   {:else if !closed && !creating}
     <div class="next" data-testid="next-step-vehicle" style="order: 1">
-      <p class="step">{steps > 1 ? "Schritt 1 von 2" : "Nächster Schritt"}</p>
+      <p class="step">Schritt 1 von {steps}</p>
       <h3>Bist du mit einem Fahrzeug unterwegs?</h3>
       <p class="muted">Lege dein Fahrzeug an oder tritt einem bei. Ohne Fahrzeug bist du am Sammelplatz.</p>
       <button type="button" class="primary big" data-testid="new-vehicle" disabled={full} onclick={startCreating}>
@@ -166,7 +174,12 @@
     </form>
   {/if}
 
-  <div class="position" style="order: {myVehicle ? 3 : 7}">{@render positionSection?.()}</div>
+  {#if myVehicle && !positionDecided && !closed}
+    <div class="step-position" style="order: 0">{@render positionStep?.()}</div>
+  {/if}
+
+  <!-- One instance, never remounted: hidden while the guided step asks. -->
+  <div class="position" class:asking={myVehicle && !positionDecided && !closed} style="order: {myVehicle ? 2 : 7}">{@render positionSection?.()}</div>
 
   {#if others.length > 0}
     <h3 class="head" style="order: 4">{myVehicle ? "Weitere Fahrzeuge" : "Oder tritt einem Fahrzeug bei"}</h3>
@@ -348,6 +361,9 @@
   .position {
     display: flex;
     flex-direction: column;
+  }
+  .position.asking {
+    display: none;
   }
   .row {
     display: flex;

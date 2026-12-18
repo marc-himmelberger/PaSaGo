@@ -65,13 +65,13 @@
     <p class="muted" data-testid="no-areas">Für diese Sammlung gibt es keine Gebiete. Du kannst trotzdem Strassen markieren.</p>
   {:else if !closed && !myVehicle}
     <div class="next">
-      <p class="step">Schritt 2 von 2</p>
+      <p class="step">Schritt 3 von 3</p>
       <p class="lead">Tritt zuerst einem Fahrzeug bei, dann kannst du ein Gebiet übernehmen.</p>
       <button type="button" class="primary" onclick={() => onGoVehicle?.()}>Zum Fahrzeug</button>
     </div>
   {:else if !closed && myClaim === undefined}
     <div class="next" data-testid="next-step-claim">
-      <p class="step">Schritt 2 von 2</p>
+      <p class="step">Schritt 3 von 3</p>
       <p class="lead">Welches Gebiet fährst du? Tippe auf «Gebiet übernehmen». Das ist nur eine Info für die anderen.</p>
     </div>
   {/if}

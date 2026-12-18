@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Browser, type Page } from "@playwright/test";
 import { ADMIN_PASSWORD, DEMO_URL } from "../test-env";
-import { sharePosition, stopSharing } from "../helpers";
+import { sharePosition, stopSharing, skipPositionStep } from "../helpers";
 
 // PRD FR-21, FR-23: Start/Stop and live marking by a simulated vehicle, played through the
 // script interface (demo flavour of the page, see playwright.config.ts).
@@ -61,6 +61,7 @@ async function joined(browser: Browser, joinPath: string, nickname: string, flag
     await page.getByTestId("icon-owl").click();
     await page.getByRole("button", { name: "Anlegen" }).click();
     await expect(page.getByTestId("vehicle").filter({ hasText: team })).toHaveCount(1);
+    await skipPositionStep(page);
   }
   if (claim) {
     const area = page.getByTestId("claim-area").filter({ hasText: claim });
