@@ -594,6 +594,7 @@ fn add_border_areas(
     for way in EXCLUDED_WAYS {
         store.set_street_marking(layout.id, way, Some(domain::Marking::NotRelevant))?;
     }
+    assign_leftovers(store, layout.id)?;
     let border_pieces = store
         .layout_piece_details(layout.id)?
         .unwrap_or_default()
@@ -611,6 +612,48 @@ fn add_border_areas(
             border: border_pieces,
         },
     }))
+}
+
+/// Every street that is not excluded belongs to an area: a piece no polygon reaches (a lone road
+/// far from the village) goes to the area of the nearest piece that has one.
+fn assign_leftovers(store: &mut Store, layout_id: i64) -> Result<(), crate::store::StoreError> {
+    let details = store.layout_piece_details(layout_id)?.unwrap_or_default();
+    let area_of = |a: &domain::PieceAssignment| match *a {
+        domain::PieceAssignment::Whole(id) => Some(id),
+        domain::PieceAssignment::Halves { left, right } => left.or(right),
+        domain::PieceAssignment::Unassigned => None,
+    };
+    let cos = details
+        .iter()
+        .find_map(|d| d.piece.geometry.first())
+        .map_or(1.0, |c| c.lat.to_radians().cos());
+    let xy = |c: &Coord| (c.lon * cos, c.lat);
+    let placed: Vec<(i64, Vec<(f64, f64)>)> = details
+        .iter()
+        .filter_map(|d| {
+            area_of(&d.assignment).map(|id| (id, d.piece.geometry.iter().map(xy).collect()))
+        })
+        .collect();
+    for d in details
+        .iter()
+        .filter(|d| d.marking.is_none() && area_of(&d.assignment).is_none())
+    {
+        let mine: Vec<(f64, f64)> = d.piece.geometry.iter().map(xy).collect();
+        let nearest = placed
+            .iter()
+            .map(|(id, other)| {
+                let dist = mine
+                    .iter()
+                    .flat_map(|a| other.iter().map(move |b| (a.0 - b.0).hypot(a.1 - b.1)))
+                    .fold(f64::INFINITY, f64::min);
+                (dist, *id)
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, id)) = nearest {
+            store.set_piece_area(layout_id, d.piece.osm_way_id, d.piece.index, Some(id))?;
+        }
+    }
+    Ok(())
 }
 
 impl LayoutKind {
@@ -759,6 +802,7 @@ mod tests {
                 domain::PieceAssignment::Halves { left: Some(l), right: Some(r) } if l != r
             );
             assert_eq!(halves, on_border, "{name}");
+            assert_ne!(d.assignment, domain::PieceAssignment::Unassigned, "{name}");
         }
         assert!(made.point.is_some());
     }

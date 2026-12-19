@@ -598,7 +598,7 @@
     }
     const res = await api("POST", `/layouts/${layoutId}/areas`, { name: areaName, border: draft });
     if (!res.ok) {
-      if (old?.border) await api("POST", `/layouts/${layoutId}/areas`, { name: old.name, border: old.border });
+      if (old) await api("POST", `/layouts/${layoutId}/areas`, old.border ? { name: old.name, border: old.border } : { name: old.name, polygon: old.polygon });
       editing = null;
       drawing = false;
       draft = [];
@@ -617,14 +617,15 @@
   }
 
   function editBorder(area: Area) {
-    if (!area.border || area.border.length < 3) {
-      return say("Dieses Gebiet wurde als Fläche gespeichert und hat keine Grenzpunkte zum Bearbeiten. Zeichne es neu.", true);
-    }
+    // An area saved as a plain polygon is opened with its corners as free points.
+    const ring = area.polygon.length > 1 && area.polygon[0].join() === area.polygon[area.polygon.length - 1].join() ? area.polygon.slice(0, -1) : area.polygon;
+    const points: BorderVertex[] = area.border && area.border.length >= 3 ? area.border : ring.map(([lon, lat]) => ({ lon, lat, snapped: false }));
+    if (points.length < 3) return say("Dieses Gebiet hat zu wenige Punkte zum Bearbeiten.", true);
     drawing = true;
     editing = area;
     selected = null;
     forceFree = false;
-    draft = area.border.map((v) => ({ ...v }));
+    draft = points.map((v) => ({ ...v }));
     areaName = area.name;
     collapsed = false;
   }

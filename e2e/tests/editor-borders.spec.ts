@@ -208,3 +208,29 @@ test("a saved area can be opened again, its points changed, and the area is repl
   expect(detail.areas[0].name).toBe("Südwest");
   expect(detail.areas[0].border).toHaveLength(3);
 });
+
+test("an area saved as a plain polygon opens with its corners as points and can be changed", async ({ page, request }) => {
+  const l = await layout(request, "Fläche bearbeiten");
+  const polygon = [
+    [7.998, 46.998],
+    [8.002, 46.998],
+    [8.002, 47.002],
+    [7.998, 47.002],
+  ];
+  const made = await request.post(`/api/admin/layouts/${l.id}/areas`, { headers: AUTH, data: { name: "Fläche", polygon } });
+  expect(made.ok()).toBe(true);
+
+  await login(page);
+  await page.goto(`/#admin/gemeinde/${l.municipality}/aufteilung/${l.id}`);
+  await expect(page.getByTestId("editor-map")).toHaveAttribute("data-ready", "true");
+  await page.getByTestId("edit-border").click();
+  await expect(page.getByTestId("draft-points")).toHaveText("4 Punkte");
+  await page.getByTestId("undo-point").click();
+  await expect(page.getByTestId("draft-points")).toHaveText("3 Punkte");
+  await page.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(page.getByTestId("editor-message")).toContainText("gespeichert");
+  const detail = await (await request.get(`/api/admin/layouts/${l.id}`, { headers: AUTH })).json();
+  expect(detail.areas).toHaveLength(1);
+  expect(detail.areas[0].name).toBe("Fläche");
+  expect(detail.areas[0].border).toHaveLength(3);
+});
