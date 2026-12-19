@@ -42,6 +42,9 @@ struct NewDemoCollection {
     municipality: Option<i64>,
     /// An area layout of that municipality to use; without it a fresh one is made from the data.
     layout: Option<i64>,
+    /// Keep the generated layout in the list, to copy and edit it in the layout editor.
+    #[serde(default)]
+    keep_layout: bool,
 }
 
 /// What the demo routes know: the store and which municipalities demo collections use.
@@ -282,7 +285,7 @@ async fn create_collection(
     let outcome = store
         .create_collection(layout.id, &day, point, &crate::token::random_hex())
         .map_err(internal)?;
-    if generated {
+    if generated && !request.keep_layout {
         // The collection has its own copy of the areas. Keeping the generated layout would fill the
         // list of the start page with one "Demo-Gebietsaufteilung" per started demo.
         store.delete_layout(layout.id).map_err(internal)?;
