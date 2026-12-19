@@ -126,6 +126,49 @@ pub fn divide_street(street: &[Coord]) -> Vec<Vec<Coord>> {
     pieces
 }
 
+/// No piece is shorter than this (metres) because of a junction: a junction that would leave
+/// a shorter stretch between two cuts is not cut (PRD FR-2).
+pub const MIN_PIECE_LENGTH_M: f64 = 5.0;
+
+/// Like [`divide_street`], but the street is first cut at its inner points where another
+/// street meets it (`is_junction`), so that no piece runs across a junction. A stretch between
+/// two cuts is then divided as usual. A cut that would leave a stretch shorter than
+/// [`MIN_PIECE_LENGTH_M`] is left out.
+#[must_use]
+pub fn divide_street_at(street: &[Coord], is_junction: &dyn Fn(Coord) -> bool) -> Vec<Vec<Coord>> {
+    let mut points: Vec<Coord> = Vec::with_capacity(street.len());
+    for &p in street {
+        if points.last() != Some(&p) {
+            points.push(p);
+        }
+    }
+    if points.len() < 2 {
+        return Vec::new();
+    }
+    // Cut points as indexes into `points`, always with the first and the last point.
+    let mut cuts: Vec<usize> = vec![0];
+    cuts.extend((1..points.len() - 1).filter(|&i| is_junction(points[i])));
+    cuts.push(points.len() - 1);
+    let stretch = |cuts: &[usize], k: usize| polyline_length_m(&points[cuts[k]..=cuts[k + 1]]);
+    // Drop cuts until every stretch is long enough: the one next to the shorter neighbour.
+    while let Some(short) = (0..cuts.len() - 1).find(|&k| stretch(&cuts, k) < MIN_PIECE_LENGTH_M)
+        && cuts.len() > 2
+    {
+        let drop = if short == 0 {
+            1
+        } else if short == cuts.len() - 2 || stretch(&cuts, short - 1) <= stretch(&cuts, short + 1)
+        {
+            short
+        } else {
+            short + 1
+        };
+        cuts.remove(drop);
+    }
+    cuts.windows(2)
+        .flat_map(|w| divide_street(&points[w[0]..=w[1]]))
+        .collect()
+}
+
 /// Whether a ring of at least three distinct, finite points can be an area polygon.
 /// The ring may be open or closed.
 #[must_use]
@@ -994,5 +1037,45 @@ mod tests {
         assert!(piece_lengths(-5.0).is_empty());
         assert!(piece_lengths(f64::NAN).is_empty());
         assert!(piece_lengths(f64::INFINITY).is_empty());
+    }
+
+    #[test]
+    fn a_street_is_cut_at_a_junction_and_each_stretch_divided_on_its_own() {
+        // 100 m with a junction at 30 m: 30 m -> 3 pieces, 70 m -> 7 pieces.
+        let street = vec![north(0.0), north(30.0), north(100.0)];
+        let at_30 = |c: Coord| (c.lat - north(30.0).lat).abs() < 1e-9;
+        let pieces = divide_street_at(&street, &at_30);
+        assert_eq!(pieces.len(), 10);
+        assert!(pieces.iter().any(|p| p.last() == Some(&north(30.0))));
+        // Pieces share their ends, so the street stays connected.
+        for pair in pieces.windows(2) {
+            assert_eq!(pair[0].last(), pair[1].first());
+        }
+    }
+
+    #[test]
+    fn a_junction_that_would_leave_less_than_five_metres_is_not_cut() {
+        // Junction 3 m from the start: not cut, the street is divided as a whole (10 pieces).
+        let street = vec![north(0.0), north(3.0), north(100.0)];
+        let near = |c: Coord| (c.lat - north(3.0).lat).abs() < 1e-9;
+        assert_eq!(divide_street_at(&street, &near).len(), 10);
+        // Two junctions 4 m apart: one of them goes, no stretch is shorter than 5 m.
+        let street = vec![north(0.0), north(40.0), north(44.0), north(100.0)];
+        let two = |c: Coord| c != north(0.0) && c != north(100.0);
+        let pieces = divide_street_at(&street, &two);
+        assert!(
+            pieces
+                .iter()
+                .all(|p| polyline_length_m(p) >= MIN_PIECE_LENGTH_M)
+        );
+    }
+
+    #[test]
+    fn without_a_junction_the_division_is_the_same() {
+        let street = straight_street(100.0);
+        assert_eq!(
+            divide_street_at(&street, &|_| false),
+            divide_street(&street)
+        );
     }
 }

@@ -139,8 +139,8 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 - AC: Given a municipality with a layout, when its street data is imported again, then the existing layout and all collections remain unchanged and a new street data version is available.
 - AC: Given an export from an older street data version, when it is imported on a newer version, then the pieces whose streets changed are listed to the admin for review.
 
-**FR-2** Piece division is automatic: a street up to 20 m is one piece; a longer street is divided into equal pieces of about 10 m.
-- AC: Given a 100 m street, then it has 10 pieces of equal length. Given an 18 m street, then it has 1 piece. Given a 25 m street, then it has pieces of roughly 10 m (equal length, not leaving a tiny remainder).
+**FR-2** Piece division is automatic: a street up to 20 m is one piece; a longer street is divided into equal pieces of about 10 m. A street is first cut where another street meets it, so no piece runs across a junction; a junction that would leave a stretch shorter than 5 m is not cut.
+- AC: Given a 100 m street, then it has 10 pieces of equal length. Given an 18 m street, then it has 1 piece. Given a 25 m street, then it has pieces of roughly 10 m (equal length, not leaving a tiny remainder). Given a 100 m street with a junction at 30 m, then it has pieces ending at the junction (3 pieces before, 7 after). Given a junction 3 m from the end of a street, then the street is not cut there.
 
 **FR-3** The Platform Admin defines the areas of an area layout by drawing polygons; all pieces within a polygon belong to the area. Border pieces can be reassigned individually.
 - AC: Given a polygon, when it is saved, then every piece inside it belongs to that area and the area is shown on the map.

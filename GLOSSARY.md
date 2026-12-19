@@ -51,7 +51,7 @@ The pieces of one street name that are connected (over shared end points, or ove
 _Avoid_: Way (OSM term), road
 
 **Piece** (Stück):
-The smallest unit with a status: a street up to 20 m, or one of the roughly 10 m parts of a longer street.
+The smallest unit with a status: a street up to 20 m, or one of the roughly 10 m parts of a longer street. Streets are cut at junctions first; no piece is shorter than 5 m because of a junction.
 _Avoid_: Segment, chunk
 
 **Half** (Strassenseite):

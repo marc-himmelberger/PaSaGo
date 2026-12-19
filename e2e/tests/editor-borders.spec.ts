@@ -178,3 +178,33 @@ test("the admin draws areas along the border streets: points snap, the route fol
   const saved = (await (await request.get(`/api/admin/layouts/${l.id}`, { headers: AUTH })).json()).areas[0];
   expect(saved.border.map((v: { snapped: boolean }) => v.snapped)).toEqual([true, true, true, false]);
 });
+
+test("a saved area can be opened again, its points changed, and the area is replaced", async ({ page, request }) => {
+  const l = await layout(request, "Grenze bearbeiten");
+  const border = [
+    { lon: 8.0, lat: 47.0005, snapped: true },
+    { lon: CROSSING[0], lat: CROSSING[1], snapped: true },
+    { lon: 8.001, lat: 47.0, snapped: true },
+    { lon: 7.9999, lat: 47.00005, snapped: false },
+  ];
+  const made = await request.post(`/api/admin/layouts/${l.id}/areas`, { headers: AUTH, data: { name: "Südwest", border } });
+  expect(made.ok()).toBe(true);
+
+  await login(page);
+  await page.goto(`/#admin/gemeinde/${l.municipality}/aufteilung/${l.id}`);
+  const map = page.getByTestId("editor-map");
+  await expect(map).toHaveAttribute("data-ready", "true");
+  await page.getByTestId("edit-border").click();
+  await expect(page.getByTestId("draft-points")).toHaveText("4 Punkte");
+  await expect(page.getByTestId("area-name")).toHaveValue("Südwest");
+  // The free corner goes; the border closes over the streets between the three snapped points.
+  await page.getByTestId("undo-point").click();
+  await expect(page.getByTestId("draft-points")).toHaveText("3 Punkte");
+  await page.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(page.getByTestId("editor-message")).toContainText("gespeichert");
+  await expect(page.getByTestId("area")).toHaveCount(1);
+  const detail = await (await request.get(`/api/admin/layouts/${l.id}`, { headers: AUTH })).json();
+  expect(detail.areas).toHaveLength(1);
+  expect(detail.areas[0].name).toBe("Südwest");
+  expect(detail.areas[0].border).toHaveLength(3);
+});

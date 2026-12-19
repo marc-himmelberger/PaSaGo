@@ -1,6 +1,6 @@
 //! The street data import (PRD FR-1, FR-1a, FR-2; ADR 0005).
 
-use domain::{Coord, divide_street, polyline_length_m};
+use domain::{Coord, divide_street_at, polyline_length_m};
 
 use crate::overpass::{self, ParseError};
 use crate::store::{MunicipalityRef, NewPiece, Store, StoreError, StreetDataVersion};
@@ -59,9 +59,23 @@ pub fn import_municipality(
 /// Divides each street into pieces (FR-2); streets without length are dropped.
 #[must_use]
 pub fn divide_into_pieces(streets: &[SourceStreet]) -> Vec<NewPiece> {
+    // A point of a street where another street has a point too is a junction: pieces do not run
+    // across it. (OpenStreetMap ways meet at shared nodes, so equal coordinates are the nodes.)
+    let key = |c: Coord| ((c.lon * 1e7).round() as i64, (c.lat * 1e7).round() as i64);
+    let mut ways_at: std::collections::HashMap<(i64, i64), std::collections::HashSet<i64>> =
+        std::collections::HashMap::new();
+    for street in streets {
+        for &c in &street.geometry {
+            ways_at.entry(key(c)).or_default().insert(street.osm_way_id);
+        }
+    }
+    let is_junction = |c: Coord| ways_at.get(&key(c)).is_some_and(|w| w.len() >= 2);
     let mut pieces = Vec::new();
     for street in streets {
-        for (index, geometry) in divide_street(&street.geometry).into_iter().enumerate() {
+        for (index, geometry) in divide_street_at(&street.geometry, &is_junction)
+            .into_iter()
+            .enumerate()
+        {
             pieces.push(NewPiece {
                 osm_way_id: street.osm_way_id,
                 street_name: street.name.clone(),

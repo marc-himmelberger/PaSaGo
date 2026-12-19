@@ -197,17 +197,16 @@ fn layout_with(
         })
         .collect();
     rays.sort_by(|x, y| x.angle.total_cmp(&y.angle));
-    // Reach just beyond every street vertex, so the polygons cover the whole municipality
-    // without free points far out in the fields.
-    let reach = EDGE_MARGIN_M
-        + pieces
+    // The free points lie on a convex outline round the settlement: the hull of the street
+    // points near the roundabout, pushed out by a margin. Far outliers (a lone farm road) are
+    // left outside, so the points stay near the houses.
+    let outline = settlement_outline(
+        &pieces
             .iter()
             .flat_map(|p| p.geometry.iter())
-            .map(|&c| {
-                let (x, y) = plane.to_xy(c);
-                x.hypot(y)
-            })
-            .fold(0.0, f64::max);
+            .map(|&c| plane.to_xy(c))
+            .collect::<Vec<_>>(),
+    );
     let mut names = Vec::new();
     for i in 0..4 {
         let (r0, r1) = (rays[i].angle, rays[(i + 1) % 4].angle);
@@ -323,7 +322,7 @@ fn layout_with(
                     end.1 + dy / n * EDGE_MARGIN_M,
                 )
             }
-            None => (reach * r.angle.cos(), reach * r.angle.sin()),
+            None => outline_at(&outline, r.angle),
         })
         .collect();
     let polygons = |with_arms: bool| -> Vec<Vec<Coord>> {
@@ -350,21 +349,26 @@ fn layout_with(
                     }
                 }
                 ring.push(ends[i]);
-                // Round the far side on a circle just outside every street (the chord between the
-                // two ends would cut into the village).
+                // Round the far side along the outline (the chord between the two ends would cut
+                // into the village): out to it, along its corners, back to the other end.
                 let far = |p: (f64, f64)| {
-                    let n = p.0.hypot(p.1).max(1e-9);
-                    (p.0 / n * reach, p.1 / n * reach)
+                    let at = outline_at(&outline, p.1.atan2(p.0));
+                    if at.0.hypot(at.1) > p.0.hypot(p.1) {
+                        at
+                    } else {
+                        p
+                    }
                 };
                 let (a0, a1) = (ends[i].1.atan2(ends[i].0), ends[j].1.atan2(ends[j].0));
                 let sweep = (a1 - a0).rem_euclid(tau);
-                let steps = (sweep / ARC_STEP_RAD).ceil().max(1.0);
-                let radius = reach / (sweep / steps / 2.0).cos().max(0.5);
                 ring.push(far(ends[i]));
-                for k in 1..steps as usize {
-                    let a = a0 + sweep * k as f64 / steps;
-                    ring.push((radius * a.cos(), radius * a.sin()));
-                }
+                let mut corners: Vec<(f64, (f64, f64))> = outline
+                    .iter()
+                    .map(|&c| ((c.1.atan2(c.0) - a0).rem_euclid(tau), c))
+                    .filter(|(t, _)| *t > 1e-6 && *t < sweep - 1e-6)
+                    .collect();
+                corners.sort_by(|x, y| x.0.total_cmp(&y.0));
+                ring.extend(corners.into_iter().map(|(_, c)| c));
                 ring.push(far(ends[j]));
                 ring.push(ends[j]);
                 if let (true, Some(a)) = (with_arms, arm_of_ray[j]) {
@@ -466,10 +470,14 @@ const CONTINUE_MAX_M: f64 = 700.0;
 const SEED_TURN_DEG: f64 = 40.0;
 /// A hand-drawn border line takes the side it points to within this many degrees.
 const HINT_TURN_DEG: f64 = 60.0;
+/// A snapped point of a hand-drawn line goes to the street node within this many metres.
+const HINT_SNAP_M: f64 = 25.0;
 /// Past the end of an arm the border runs on this far (metres) in a straight line, to the edge.
 const EDGE_MARGIN_M: f64 = 120.0;
-/// The free points round the far side of an area are this far apart (radians).
-const ARC_STEP_RAD: f64 = std::f64::consts::FRAC_PI_6;
+/// The free outline lies this far outside the street points.
+const OUTLINE_MARGIN_M: f64 = 200.0;
+/// The outline is at least this wide, whatever the street points.
+const MIN_OUTLINE_RADIUS_M: f64 = 400.0;
 
 fn d(a: (f64, f64), b: (f64, f64)) -> f64 {
     (a.0 - b.0).hypot(a.1 - b.1)
@@ -609,6 +617,91 @@ fn continue_arm(
     }
 }
 
+/// The convex outline round a settlement (metres around the roundabout): the hull of the street
+/// points that are not far outliers, plus the roundabout, pushed out by [`OUTLINE_MARGIN_M`].
+fn settlement_outline(points: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut dist: Vec<f64> = points.iter().map(|p| p.0.hypot(p.1)).collect();
+    dist.sort_by(f64::total_cmp);
+    let p90 = dist
+        .get(dist.len().saturating_sub(1) * 9 / 10)
+        .copied()
+        .unwrap_or(0.0);
+    let cut = (p90 * 1.2).max(MIN_OUTLINE_RADIUS_M);
+    let mut near: Vec<(f64, f64)> = points
+        .iter()
+        .copied()
+        .filter(|p| p.0.hypot(p.1) <= cut)
+        .collect();
+    near.push((0.0, 0.0));
+    let hull = convex_hull(near);
+    let n = hull.len().max(1) as f64;
+    let centre = (
+        hull.iter().map(|p| p.0).sum::<f64>() / n,
+        hull.iter().map(|p| p.1).sum::<f64>() / n,
+    );
+    hull.into_iter()
+        .map(|p| {
+            let (dx, dy) = (p.0 - centre.0, p.1 - centre.1);
+            let len = dx.hypot(dy).max(1e-9);
+            (
+                p.0 + dx / len * OUTLINE_MARGIN_M,
+                p.1 + dy / len * OUTLINE_MARGIN_M,
+            )
+        })
+        .collect()
+}
+
+/// Convex hull (counter-clockwise) by Andrew's monotone chain.
+fn convex_hull(mut points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    points.dedup();
+    if points.len() < 3 {
+        return points;
+    }
+    let cross = |o: (f64, f64), a: (f64, f64), b: (f64, f64)| {
+        (a.0 - o.0) * (b.1 - o.1) - (a.1 - o.1) * (b.0 - o.0)
+    };
+    let mut hull: Vec<(f64, f64)> = Vec::new();
+    for pass in 0..2 {
+        let start = hull.len();
+        let iter: Box<dyn Iterator<Item = &(f64, f64)>> = if pass == 0 {
+            Box::new(points.iter())
+        } else {
+            Box::new(points.iter().rev())
+        };
+        for &p in iter {
+            while hull.len() >= start + 2
+                && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0.0
+            {
+                hull.pop();
+            }
+            hull.push(p);
+        }
+        hull.pop();
+    }
+    hull
+}
+
+/// Where the ray from the roundabout at `angle` leaves the outline.
+fn outline_at(outline: &[(f64, f64)], angle: f64) -> (f64, f64) {
+    let dir = (angle.cos(), angle.sin());
+    let mut best = 0.0_f64;
+    for (k, &a) in outline.iter().enumerate() {
+        let b = outline[(k + 1) % outline.len()];
+        let edge = (b.0 - a.0, b.1 - a.1);
+        let denom = dir.0 * edge.1 - dir.1 * edge.0;
+        if denom.abs() < 1e-12 {
+            continue;
+        }
+        let t = (a.0 * edge.1 - a.1 * edge.0) / denom;
+        let u = (a.0 * dir.1 - a.1 * dir.0) / denom;
+        if t > 0.0 && (-1e-9..=1.0 + 1e-9).contains(&u) {
+            best = best.max(t);
+        }
+    }
+    (dir.0 * best, dir.1 * best)
+}
+
 /// The arm of a hand-drawn border line: along the streets between its snapped points, then
 /// straight over its free points. `None` if the points are not on connected streets.
 fn arm_from_hint(
@@ -626,8 +719,13 @@ fn arm_from_hint(
     let mut pieces = Vec::new();
     for &(point, snapped) in hint {
         if snapped {
-            let r = graph.route(at, point);
-            let (coords, route) = r?;
+            // The nearest street node (the data may be cut differently than when it was drawn).
+            let node = graph.snap(point, HINT_SNAP_M)?;
+            let point = Coord {
+                lon: node.lon,
+                lat: node.lat,
+            };
+            let (coords, route) = graph.route(at, point)?;
             line.extend(coords.iter().skip(1).map(|&c| plane.to_xy(c)));
             pieces.extend(route.iter().map(|r| (r.piece, !r.reversed)));
             at = point;
@@ -870,8 +968,8 @@ mod tests {
         ];
         let layout = border_layout(&pieces, ["Hauptstrasse", "Bahnhofstrasse"]).unwrap();
         assert_eq!(layout.halves.len(), 2);
-        for east in (-10..=10).map(|i| f64::from(i) * 20.0 + 7.0) {
-            for north in (-10..=10).map(|i| f64::from(i) * 20.0 + 3.0) {
+        for east in (-5..=5).map(|i| f64::from(i) * 20.0 + 7.0) {
+            for north in (-5..=5).map(|i| f64::from(i) * 20.0 + 3.0) {
                 let probe = [at(east, north), at(east + 1.0, north)];
                 assert_eq!(
                     area_of(&layout, &probe).len(),

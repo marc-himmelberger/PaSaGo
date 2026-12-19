@@ -28,7 +28,7 @@
   /** A border point within this many pixels of a street snaps to it (see `domain::border_route`). */
   const SNAP_PX = 24;
 
-  type Area = { id: number; name: string; polygon: [number, number][]; piece_count: number };
+  type Area = { id: number; name: string; polygon: [number, number][]; piece_count: number; border?: BorderVertex[] | null };
   type PieceFeature = {
     type: "Feature";
     properties: {
@@ -101,6 +101,8 @@
   /** All picked pieces: the clicked one, plus those added with Ctrl and Shift (the first is the anchor for Shift). */
   let picks = $state<{ way: number; index: number }[]>([]);
   let zoom = $state(0);
+  /** The saved area whose border is being redrawn (replaced on save). */
+  let editing = $state<Area | null>(null);
   let renaming = $state<Area | null>(null);
   let renameTo = $state("");
   let targetArea = $state("");
@@ -588,8 +590,22 @@
     event.preventDefault();
     if (draft.length < 3) return say("Setze mindestens drei Punkte auf die Karte, bevor du das Gebiet speicherst.", true);
     const borderPieces = preview.length;
+    // Redrawing replaces the saved area: it goes first, so its pieces and halves are free for the
+    // new border; if the new border cannot be saved the old one is put back.
+    const old = editing;
+    if (old && !(await api("DELETE", `/layouts/${layoutId}/areas/${old.id}`)).ok) {
+      return say("Das alte Gebiet konnte nicht ersetzt werden. Versuche es noch einmal.", true);
+    }
     const res = await api("POST", `/layouts/${layoutId}/areas`, { name: areaName, border: draft });
-    if (!res.ok) return say("Das Gebiet konnte nicht gespeichert werden. Gib einen Namen ein und versuche es noch einmal.", true);
+    if (!res.ok) {
+      if (old?.border) await api("POST", `/layouts/${layoutId}/areas`, { name: old.name, border: old.border });
+      editing = null;
+      drawing = false;
+      draft = [];
+      await load();
+      return say("Das Gebiet konnte nicht gespeichert werden; das bisherige Gebiet ist wiederhergestellt.", true);
+    }
+    editing = null;
     const area: Area = await res.json();
     say(
       `Gebiet «${area.name}» gespeichert: ${area.piece_count} Stücke${borderPieces ? `, ${borderPieces} Grenzstücke mit Strassenseiten` : ""}. Tippe ein Stück an der Grenze an, um es einem anderen Gebiet zuzuweisen.`,
@@ -600,7 +616,21 @@
     await load();
   }
 
+  function editBorder(area: Area) {
+    if (!area.border || area.border.length < 3) {
+      return say("Dieses Gebiet wurde als Fläche gespeichert und hat keine Grenzpunkte zum Bearbeiten. Zeichne es neu.", true);
+    }
+    drawing = true;
+    editing = area;
+    selected = null;
+    forceFree = false;
+    draft = area.border.map((v) => ({ ...v }));
+    areaName = area.name;
+    collapsed = false;
+  }
+
   function startDrawing() {
+    editing = null;
     drawing = true;
     selected = null;
     forceFree = false;
@@ -834,7 +864,7 @@
           <button type="button" class="btn primary big" onclick={startDrawing}>Gebiet zeichnen</button>
         {:else}
           <form class="card stack tight" onsubmit={saveArea} data-testid="draw-form">
-            <h3>Neues Gebiet zeichnen</h3>
+            <h3>{editing ? `Grenze von «${editing.name}» bearbeiten` : "Neues Gebiet zeichnen"}</h3>
             <p class="hint">Tippe die Grenze Punkt für Punkt auf die Karte. Mit «Auf Strassen einrasten» rastet der Punkt an der nächsten Strasse ein, am Dorfrand wählst du «Frei zeichnen». Gesetzte Punkte kannst du verschieben: ziehe sie an die neue Stelle.</p>
             <p data-testid="draw-status">
               <strong data-testid="draft-points">{draft.length} {draft.length === 1 ? "Punkt" : "Punkte"}</strong>
@@ -867,10 +897,10 @@
               <input bind:value={areaName} data-testid="area-name" required />
             </label>
             <div class="row">
-              <button type="submit" class="btn primary" disabled={draft.length < 3}>Gebiet speichern</button>
+              <button type="submit" class="btn primary" disabled={draft.length < 3}>{editing ? "Änderung speichern" : "Gebiet speichern"}</button>
               <button type="button" class="btn" data-testid="undo-point" disabled={draft.length === 0} onclick={() => (draft = draft.slice(0, -1))}>Letzten Punkt entfernen</button>
             </div>
-            <button type="button" class="btn" data-testid="discard-area" onclick={() => { drawing = false; draft = []; hover = null; }}>Verwerfen</button>
+            <button type="button" class="btn" data-testid="discard-area" onclick={() => { drawing = false; draft = []; hover = null; editing = null; }}>Verwerfen</button>
             <details class="small">
               <summary>Hilfe zum Zeichnen</summary>
               <p class="hint">
@@ -1000,7 +1030,8 @@
                       <span data-testid="area-length">{metres(progress.find((p) => p.area_id === area.id)?.total_m ?? 0)}</span>
                     </p>
                   </div>
-                  <div class="row" style="flex-wrap: nowrap">
+                  <div class="row" style="flex-wrap: wrap">
+                    <button type="button" class="btn" data-testid="edit-border" aria-label="Grenze von Gebiet «{area.name}» bearbeiten" onclick={() => editBorder(area)}>Grenze bearbeiten</button>
                     <button type="button" class="btn" aria-label="Gebiet «{area.name}» umbenennen" onclick={() => { renaming = area; renameTo = area.name; }}>Umbenennen</button>
                     <button type="button" class="btn danger" aria-label="Gebiet «{area.name}» löschen" onclick={() => (deleting = area)}>Löschen</button>
                   </div>
