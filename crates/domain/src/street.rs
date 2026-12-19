@@ -40,6 +40,14 @@ fn key(c: Coord) -> (i64, i64) {
 /// a roundabout or a small crossing between two stretches is not the end of the street.
 pub const BRIDGE_GAP_M: f64 = 60.0;
 
+/// Loose ends closer than this are one point, whatever their direction.
+const MERGED_END_M: f64 = 3.0;
+/// The street at a loose end must head towards the other end within about 60 degrees.
+const FACING_COS: f64 = 0.5;
+
+/// How many pieces a roundabout or crossing may have between the two ends of a bridged gap.
+const MAX_LINK_HOPS: usize = 6;
+
 type Joint = (i64, i64);
 
 /// Pieces connected through shared end points, each with its direction relative to the first
@@ -48,7 +56,7 @@ struct Component {
     members: Vec<(usize, bool)>,
     /// The loose ends: where only one piece of the component ends, with `true` if it is the
     /// end the street runs towards (in this component's own frame).
-    loose: Vec<(Coord, bool)>,
+    loose: Vec<(Coord, bool, Coord)>,
 }
 
 fn components(
@@ -98,16 +106,79 @@ fn components(
         let (Some(&first_c), Some(&last_c)) = (g.first(), g.last()) else {
             continue;
         };
-        for (c, is_last) in [(first_c, false), (last_c, true)] {
+        let inner_first = g.get(1).copied().unwrap_or(first_c);
+        let inner_last = g.get(g.len().wrapping_sub(2)).copied().unwrap_or(last_c);
+        for (c, is_last, inner) in [(first_c, false, inner_first), (last_c, true, inner_last)] {
             if used.get(&key(c)) == Some(&1) {
                 // The end the street runs towards: the last point, or the first if reversed.
-                loose.push((c, is_last != r));
+                loose.push((c, is_last != r, inner));
             }
         }
     }
     let mut members: Vec<(usize, bool)> = reversed.into_iter().collect();
     members.sort_unstable();
     Component { members, loose }
+}
+
+/// Whether two loose ends face each other: the street leaves each of them towards the other.
+/// Ends that merely lie close side by side (a spur next to the street) are not a continuation.
+fn facing(a: (Coord, Coord), b: (Coord, Coord)) -> bool {
+    let metres = |from: Coord, to: Coord| {
+        (
+            (to.lon - from.lon) * from.lat.to_radians().cos() * 111_320.0,
+            (to.lat - from.lat) * 111_320.0,
+        )
+    };
+    let cos = |u: (f64, f64), v: (f64, f64)| {
+        let n = u.0.hypot(u.1) * v.0.hypot(v.1);
+        if n < 1e-9 {
+            1.0
+        } else {
+            (u.0 * v.0 + u.1 * v.1) / n
+        }
+    };
+    let across = metres(a.0, b.0);
+    if across.0.hypot(across.1) < MERGED_END_M {
+        return true;
+    }
+    let back = (-across.0, -across.1);
+    cos(metres(a.1, a.0), across) > FACING_COS && cos(metres(b.1, b.0), back) > FACING_COS
+}
+
+/// Whether the pieces outside `skip` connect the joint `from` to the joint `to` through shared
+/// end points within a few hops: a roundabout or a crossing that carries the street over the gap.
+fn linked_around(
+    pieces: &[StreetPiece],
+    at: &HashMap<Joint, Vec<usize>>,
+    skip: &HashSet<usize>,
+    from: Joint,
+    to: Joint,
+) -> bool {
+    let mut seen: HashSet<Joint> = HashSet::from([from]);
+    let mut frontier = vec![from];
+    for _ in 0..MAX_LINK_HOPS {
+        let mut next = Vec::new();
+        for joint in frontier {
+            for &i in at
+                .get(&joint)
+                .into_iter()
+                .flatten()
+                .filter(|i| !skip.contains(i))
+            {
+                let g = pieces[i].geometry;
+                for end in [g.first(), g.last()].into_iter().flatten().map(|&c| key(c)) {
+                    if end == to {
+                        return true;
+                    }
+                    if seen.insert(end) {
+                        next.push(end);
+                    }
+                }
+            }
+        }
+        frontier = next;
+    }
+    false
 }
 
 fn gap_m(a: Coord, b: Coord) -> f64 {
@@ -120,7 +191,8 @@ fn gap_m(a: Coord, b: Coord) -> f64 {
 /// with their direction relative to that piece. Empty if the piece does not exist.
 ///
 /// Pieces belong to one street if they have the same street name and are connected, directly
-/// through shared end points or over a gap of at most [`BRIDGE_GAP_M`] (a roundabout); the
+/// through shared end points or over a gap of at most [`BRIDGE_GAP_M`] that other pieces bridge
+/// (a roundabout) with the street heading across it; two stretches with a plain gap are two streets; the
 /// pieces of one way always belong together, named or not.
 #[must_use]
 pub fn street_of(pieces: &[StreetPiece], way: i64, index: i64) -> Vec<StreetMember> {
@@ -162,16 +234,22 @@ pub fn street_of(pieces: &[StreetPiece], way: i64, index: i64) -> Vec<StreetMemb
         taken.extend(chain.members.iter().map(|m| m.0));
         chains.push(chain);
     }
+    let skip: HashSet<usize> = candidates.iter().copied().collect();
     let mut placed: Vec<(usize, bool)> = vec![(0, false)]; // (chain, flipped)
     let mut open: Vec<usize> = (1..chains.len()).collect();
     loop {
         let mut best: Option<(f64, usize, bool)> = None;
         for &c in &open {
-            for &(ce, ckind) in &chains[c].loose {
+            for &(ce, ckind, cin) in &chains[c].loose {
                 for &(pc, flipped) in &placed {
-                    for &(pe, pkind) in &chains[pc].loose {
+                    for &(pe, pkind, pin) in &chains[pc].loose {
                         let d = gap_m(ce, pe);
-                        if d <= BRIDGE_GAP_M && best.is_none_or(|(bd, ..)| d < bd) {
+                        if d <= BRIDGE_GAP_M
+                            && facing((ce, cin), (pe, pin))
+                            && (d < MERGED_END_M
+                                || linked_around(pieces, &at, &skip, key(ce), key(pe)))
+                            && best.is_none_or(|(bd, ..)| d < bd)
+                        {
                             // Joined at an end the street runs towards on both: it runs against us.
                             best = Some((d, c, ckind == (pkind != flipped)));
                         }
@@ -396,5 +474,25 @@ mod tests {
     #[test]
     fn an_unknown_piece_has_no_street() {
         assert!(run(&[], 1, 0).is_empty());
+    }
+
+    #[test]
+    fn two_stretches_with_a_plain_gap_and_nothing_across_it_are_two_streets() {
+        let ps = vec![
+            P {
+                way: 1,
+                index: 0,
+                name: Some("Hofacherstrasse"),
+                line: vec![c(0.0, 0.0), c(0.0, 40.0)],
+            },
+            P {
+                way: 2,
+                index: 0,
+                name: Some("Hofacherstrasse"),
+                line: vec![c(0.0, 65.0), c(0.0, 120.0)],
+            },
+        ];
+        assert_eq!(run(&ps, 1, 0), [(1, 0, false)]);
+        assert_eq!(run(&ps, 2, 0), [(2, 0, false)]);
     }
 }

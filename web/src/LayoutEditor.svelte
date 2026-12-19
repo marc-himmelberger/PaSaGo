@@ -98,6 +98,9 @@
   let selected = $state<{ way: number; index: number; street: string | null } | null>(null);
   /** Whether assigning and excluding act on the selected piece or on the whole street. */
   let scope = $state<"piece" | "street">("piece");
+  /** All picked pieces: the clicked one, plus those added with Ctrl and Shift (the first is the anchor for Shift). */
+  let picks = $state<{ way: number; index: number }[]>([]);
+  let zoom = $state(0);
   let renaming = $state<Area | null>(null);
   let renameTo = $state("");
   let targetArea = $state("");
@@ -116,6 +119,9 @@
       selected.index,
     );
   });
+  const keyOf = (m: { way: number; index: number }) => `${m.way}/${m.index}`;
+  /** What is painted orange: the whole street when it is chosen, else the picked pieces. */
+  const highlightKeys = $derived(scope === "street" && selected ? street.map(keyOf) : picks.map(keyOf));
   const streetWays = $derived([...new Set(street.map((m) => m.way))]);
 
   const plan = $derived.by<BorderPlan | null>(() => {
@@ -311,7 +317,11 @@
     (map.getSource("layout-draft") as maplibregl.GeoJSONSource).setData(draftData as never);
     const none = ["==", ["get", "way"], -1] as never;
     const isPiece = selected
-      ? (["all", ["==", ["get", "way"], selected.way], ["==", ["get", "index"], selected.index]] as never)
+      ? ([
+          "in",
+          ["concat", ["to-string", ["get", "way"]], "/", ["to-string", ["get", "index"]]],
+          ["literal", highlightKeys],
+        ] as never)
       : none;
     map.setFilter("layout-selected", isPiece);
     map.setFilter("layout-selected-core", isPiece);
@@ -336,7 +346,7 @@
 
   $effect(() => {
     // Re-render when any of these change.
-    void [detail, draft, selected, mapReady, plan, closedPlan, preview, hover, forceFree, drawing, streetWays];
+    void [detail, draft, selected, picks, scope, mapReady, plan, closedPlan, preview, hover, forceFree, drawing, streetWays];
     render();
   });
 
@@ -439,14 +449,64 @@
     const keys = new Set(rendered.map((f) => `${f.properties.way}/${f.properties.index}`));
     const candidates = (detail?.pieces.features ?? []).filter((f) => keys.has(`${f.properties.way}/${f.properties.index}`));
     const found = nearestPiece({ x, y }, candidates, (p) => map!.project(p));
-    if (!found) return (selected = null);
-    select(found.feature);
+    if (!found) {
+      selected = null;
+      picks = [];
+      return;
+    }
+    const oe = event.originalEvent as MouseEvent;
+    const here = { way: found.feature.properties.way, index: found.feature.properties.index };
+    if ((oe.ctrlKey || oe.metaKey) && selected) {
+      // Ctrl: add the piece (or take it out again), wherever it is.
+      const has = picks.some((m) => keyOf(m) === keyOf(here));
+      picks = has ? picks.filter((m) => keyOf(m) !== keyOf(here)) : [...picks, here];
+      scope = "piece";
+    } else if (oe.shiftKey && selected && graph && detail) {
+      // Shift: everything between the first piece and this one, routed like the border points.
+      const route = routeBetween(picks[0] ?? selected, here);
+      picks = [...new Map([picks[0] ?? selected, ...route, here].map((m) => [keyOf(m), m])).values()];
+      scope = "piece";
+    } else {
+      select(found.feature);
+      scope = "piece";
+    }
     collapsed = false;
+  }
+
+  /** The pieces on the shortest way along the streets from one piece to another. */
+  function routeBetween(a: { way: number; index: number }, b: { way: number; index: number }) {
+    const features = detail!.pieces.features;
+    const fa = features.find((f) => f.properties.way === a.way && f.properties.index === a.index);
+    const fb = features.find((f) => f.properties.way === b.way && f.properties.index === b.index);
+    if (!fa || !fb) return [];
+    const ends = (f: PieceFeature) => [f.geometry.coordinates[0], f.geometry.coordinates.at(-1)!] as [number, number][];
+    const mid = (f: PieceFeature) => {
+      const [x, y] = ends(f);
+      return [(x[0] + y[0]) / 2, (x[1] + y[1]) / 2];
+    };
+    const d = (p: number[], q: number[]) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const from = ends(fa).sort((x, y) => d(x, mid(fb)) - d(y, mid(fb)))[0];
+    const to = ends(fb).sort((x, y) => d(x, mid(fa)) - d(y, mid(fa)))[0];
+    const route = graph!.plan(
+      [
+        { lon: from[0], lat: from[1], snapped: true },
+        { lon: to[0], lat: to[1], snapped: true },
+      ],
+      false,
+    );
+    return route.segments.flatMap((sg) => sg.pieces.map((q) => features[q.piece]?.properties)).filter(Boolean).map((q) => ({ way: q!.way, index: q!.index }));
+  }
+
+  function onMapDoubleClick(event: maplibregl.MapMouseEvent) {
+    if (drawing || !selected) return;
+    event.preventDefault();
+    scope = "street";
   }
 
   function select(feature: PieceFeature) {
     const p = feature.properties;
     selected = { way: p.way, index: p.index, street: p.street };
+    picks = [{ way: p.way, index: p.index }];
     targetArea = p.area_id ? String(p.area_id) : "";
     const id = (v: unknown) => (v === null || v === undefined || v === "null" ? "" : String(v));
     leftArea = id(p.left_area_id);
@@ -476,7 +536,10 @@
   }
 
   function zoomToSelection() {
-    const features = scope === "street" ? streetFeatures : selectedFeature ? [selectedFeature] : [];
+    const features =
+      scope === "street"
+        ? streetFeatures
+        : (detail?.pieces.features ?? []).filter((f) => picks.some((m) => m.way === f.properties.way && m.index === f.properties.index));
     const points = features.flatMap((f) => f.geometry.coordinates);
     if (points.length === 0) return;
     const lons = points.map((p) => p[0]);
@@ -509,11 +572,14 @@
 
   async function saveMarking(wholeStreet: boolean) {
     if (!selected) return;
-    const path = wholeStreet
-      ? `/layouts/${layoutId}/streets/${selected.way}/marking`
-      : `/layouts/${layoutId}/pieces/${selected.way}/${selected.index}/marking`;
-    const res = await api("PUT", path, { marking: markingChoice || null });
-    if (!res.ok) return say("Der Ausschluss konnte nicht gespeichert werden. Versuche es noch einmal.", true);
+    const targets = wholeStreet ? [selected] : picks.length ? picks : [selected];
+    for (const t of targets) {
+      const path = wholeStreet
+        ? `/layouts/${layoutId}/streets/${t.way}/marking`
+        : `/layouts/${layoutId}/pieces/${t.way}/${t.index}/marking`;
+      const res = await api("PUT", path, { marking: markingChoice || null });
+      if (!res.ok) return say("Der Ausschluss konnte nicht gespeichert werden. Versuche es noch einmal.", true);
+    }
     say(markingChoice ? "Ausgeschlossen" : "Ausschluss aufgehoben");
     await load();
   }
@@ -552,15 +618,16 @@
   async function assign(areaId: number | null) {
     if (!selected) return;
     const wholeStreet = scope === "street";
-    const res = await api(
-      "PUT",
-      wholeStreet
-        ? `/layouts/${layoutId}/streets/${selected.way}/area`
-        : `/layouts/${layoutId}/pieces/${selected.way}/${selected.index}/area`,
-      { area_id: areaId },
-    );
-    if (!res.ok) return say("Das Stück konnte nicht zugewiesen werden. Versuche es noch einmal.", true);
-    say(wholeStreet ? `Ganze Strasse zugewiesen (${street.length} Stücke)` : "Stück zugewiesen");
+    const targets = wholeStreet ? [selected] : picks.length ? picks : [selected];
+    for (const t of targets) {
+      const res = await api(
+        "PUT",
+        wholeStreet ? `/layouts/${layoutId}/streets/${t.way}/area` : `/layouts/${layoutId}/pieces/${t.way}/${t.index}/area`,
+        { area_id: areaId },
+      );
+      if (!res.ok) return say("Das Stück konnte nicht zugewiesen werden. Versuche es noch einmal.", true);
+    }
+    say(wholeStreet ? `Ganze Strasse zugewiesen (${street.length} Stücke)` : targets.length > 1 ? `${targets.length} Stücke zugewiesen` : "Stück zugewiesen");
     await load();
   }
 
@@ -683,7 +750,12 @@
       filter: ["all", ["==", ["geometry-type"], "Point"], ["==", ["get", "snapped"], true]],
       paint: { "circle-radius": 14, "circle-color": "rgba(0,0,0,0)", "circle-stroke-color": "#0b4fd6", "circle-stroke-width": 2 },
     });
+    m.doubleClickZoom.disable();
+    m.boxZoom.disable();
+    m.on("zoom", () => (zoom = m.getZoom()));
+    m.on("load", () => (zoom = m.getZoom()));
     m.on("click", onMapClick);
+    m.on("dblclick", onMapDoubleClick);
     m.on("mousemove", onMapMove);
     m.on("mousedown", moveStart);
     m.on("touchstart", moveStart);
@@ -733,6 +805,8 @@
           "data-ready": mapReady && detail !== null,
           "data-draft": draft.length,
           "data-assigned": detail?.pieces.features.filter((f) => f.properties.area_id !== null || hasHalves(f.properties)).length ?? 0,
+          "data-highlight": highlightKeys.join(" "),
+          "data-zoom": zoom.toFixed(1),
           "data-excluded": detail?.pieces.features.filter((f) => f.properties.marking !== null).length ?? 0,
         }}
       />
@@ -796,7 +870,7 @@
               <button type="submit" class="btn primary" disabled={draft.length < 3}>Gebiet speichern</button>
               <button type="button" class="btn" data-testid="undo-point" disabled={draft.length === 0} onclick={() => (draft = draft.slice(0, -1))}>Letzten Punkt entfernen</button>
             </div>
-            <button type="button" class="btn ghost" onclick={() => { drawing = false; draft = []; hover = null; }}>Verwerfen</button>
+            <button type="button" class="btn" data-testid="discard-area" onclick={() => { drawing = false; draft = []; hover = null; }}>Verwerfen</button>
             <details class="small">
               <summary>Hilfe zum Zeichnen</summary>
               <p class="hint">
@@ -818,13 +892,13 @@
           <section class="card stack tight" aria-label="Ausgewähltes Stück">
             <div class="spread" style="flex-wrap: nowrap">
               <h3 data-testid="selected-piece">Stück {selected.street ?? "(ohne Name)"} #{selected.index}</h3>
-              <button type="button" class="btn ghost" onclick={() => (selected = null)} aria-label="Auswahl aufheben">Aufheben</button>
+              <button type="button" class="btn ghost" onclick={() => { selected = null; picks = []; }} aria-label="Auswahl aufheben">Aufheben</button>
             </div>
             <p class="muted small" data-testid="piece-info">
               Stück {position + 1} von {sameWay.length} dieser Strasse{selectedFeature?.properties.length_m ? `, ${Math.round(selectedFeature.properties.length_m)} m` : ""}
             </p>
             <p class="muted small" data-testid="street-info">
-              Ganze Strasse: {street.length} Stücke{streetWays.length > 1 ? ` auf ${streetWays.length} Wegen` : ""}
+              {picks.length > 1 && scope === "piece" ? `${picks.length} Stücke gewählt. ` : ""}Ganze Strasse: {street.length} Stücke{streetWays.length > 1 ? ` auf ${streetWays.length} Wegen` : ""}
             </p>
             <div class="row">
               <button type="button" class="btn" data-testid="prev-piece" disabled={position <= 0} onclick={() => step(-1)}>‹ vorheriges Stück</button>
@@ -872,7 +946,7 @@
                   </select>
                 </label>
               </div>
-              <button type="button" class="btn" data-testid="save-halves" onclick={saveHalves}>
+              <button type="button" class="btn" data-testid="save-halves" disabled={picks.length > 1 && scope === "piece"} onclick={saveHalves}>
                 {scope === "street" ? "Strassenseiten der ganzen Strasse zuweisen" : "Strassenseiten zuweisen"}
               </button>
             </div>
@@ -894,7 +968,7 @@
             </div>
           </section>
         {:else if !drawing}
-          <p class="hint">Tippe ein Stück auf der Karte an, um es einem Gebiet zuzuweisen, Strassenseiten zu teilen oder es auszuschliessen.</p>
+          <p class="hint">Tippe ein Stück auf der Karte an (Strg: weiteres Stück, Umschalt: alles dazwischen, Doppelklick: ganze Strasse), um es einem Gebiet zuzuweisen, Strassenseiten zu teilen oder es auszuschliessen.</p>
         {/if}
 
         {#if renaming}

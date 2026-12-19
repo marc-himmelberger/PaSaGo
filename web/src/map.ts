@@ -187,7 +187,15 @@ function baseMapLayers(): LayerSpecification[] {
       type: "fill",
       source: "basemap",
       "source-layer": "building",
-      paint: { "fill-color": BLACK },
+      paint: { "fill-color": BLACK, "fill-antialias": true },
+    },
+    {
+      // A hairline in the same black: the fill alone has jagged edges, the line is antialiased.
+      id: "building-edge",
+      type: "line",
+      source: "basemap",
+      "source-layer": "building",
+      paint: { "line-color": BLACK, "line-width": 0.8 },
     },
     {
       id: "road-labels",
@@ -431,6 +439,7 @@ export function visibleMapPadding(): { top: number; bottom: number; left: number
   const wide = window.matchMedia("(min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px)").matches;
   const top = Math.round(hud?.bottom ?? 0);
   if (!sheet) return { top, bottom: 0, left: 0, right: 0 };
-  if (wide) return { top, bottom: 0, left: Math.round(sheet.right), right: 0 };
+  // Wide: the sheet closes when centring, so the vehicle goes to the middle of the whole map panel.
+  if (wide) return { top, bottom: 0, left: 0, right: 0 };
   return { top, bottom: Math.max(0, Math.round(window.innerHeight - sheet.top)), left: 0, right: 0 };
 }

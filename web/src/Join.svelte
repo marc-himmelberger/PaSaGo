@@ -267,6 +267,7 @@
     const m = new maplibregl.Map({
       container: mapElement!,
       style: baseMapStyle(tilesUrl),
+      canvasContextAttributes: { antialias: true },
       center: [current.collection_point.lon, current.collection_point.lat],
       zoom: 15,
       maxZoom: 22,
@@ -576,7 +577,7 @@
     </div>
 
     {#if !toolsHidden}
-      <MapTools map={readyMap} bind:follow canFollow={sharing && !view.closed} />
+      <MapTools map={readyMap} bind:follow canFollow={sharing && !view.closed} onfollow={() => wide && (snap = "peek")} />
     {/if}
 
     <Sheet

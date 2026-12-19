@@ -37,6 +37,7 @@
       map = new maplibregl.Map({
         container: element,
         style: baseMapStyle(tilesUrl),
+        canvasContextAttributes: { antialias: true },
         center: [8.0, 47.0],
         zoom: 12,
         maxZoom: 22,

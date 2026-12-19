@@ -8,9 +8,12 @@
   let {
     map,
     follow = $bindable(false),
+    onfollow,
     canFollow = false,
   }: {
     map: maplibregl.Map | undefined;
+    /** Called when the button turns following on. */
+    onfollow?: () => void;
     /** The map follows the own vehicle (on while a position is shared, off after a manual pan). */
     follow?: boolean;
     canFollow?: boolean;
@@ -33,7 +36,7 @@
       aria-pressed={follow}
       data-testid="follow-toggle"
       aria-label="Auf mein Fahrzeug zentrieren"
-      onclick={() => (follow = !follow)}
+      onclick={() => { follow = !follow; if (follow) onfollow?.(); }}
     >
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" /><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.4" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
     </button>

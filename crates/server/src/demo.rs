@@ -381,10 +381,11 @@ fn add_default_areas(
 /// the imported street data at seed time; nothing about them is committed.
 pub const BORDER_STREETS: [&str; 2] = ["Mellingerstrasse", "Bremgartenstrasse"];
 
-/// OpenStreetMap ways of the Niederrohrdorf demo that are marked "not relevant" (excluded): three small
-/// side streets right next to the Bremgartenstrasse, south of the Holzrütistrasse. A way that the data
+/// OpenStreetMap ways of the Niederrohrdorf demo that are marked "not relevant" (excluded): the three
+/// small side streets that join the Holzrütistrasse from the south between its crossings with the
+/// Rennweg and the Bremgartenstrasse. A way that the data
 /// does not have is skipped, so other municipalities are not affected.
-pub const EXCLUDED_WAYS: [i64; 3] = [891_679_875, 891_679_894, 942_211_487];
+pub const EXCLUDED_WAYS: [i64; 3] = [891_679_873, 891_679_874, 103_512_288];
 
 /// How the areas of a demo collection were made.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -557,18 +558,12 @@ fn add_border_areas(
             .map(|p| p.geometry.clone())
             .collect::<Vec<_>>(),
     );
+    // The border pieces: the named streets and the streets that carry them on (border_layout).
+    let on_border: std::collections::HashSet<usize> =
+        found.halves.iter().map(|h| h.piece).collect();
     let mut area_ids = Vec::new();
     for (name, polygon) in &found.areas {
-        let vertices = border_vertices(
-            &graph,
-            &|i| {
-                pieces[i]
-                    .street_name
-                    .as_deref()
-                    .is_some_and(|n| border.contains(&n))
-            },
-            polygon,
-        );
+        let vertices = border_vertices(&graph, &|i| on_border.contains(&i), polygon);
         match store.create_bordered_area(layout.id, name, &vertices)? {
             crate::store::BorderOutcome::Created(area) => area_ids.push(area.id),
             _ => {
