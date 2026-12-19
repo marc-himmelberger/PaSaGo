@@ -45,17 +45,19 @@ No `waitForTimeout` in the specs. Waiting is done on conditions (`sheetSettled`,
 7. Whether 2 workers per shard is right for the 2-vCPU runner (check for timeouts under load; `retries: 1` hides a lot, look at the flaky list).
 8. The artefact `e2e-build` (web dist plus the server binary) size and the 1-day retention.
 
+First real run (`main`, 2026-12-19, all green): points 1, 2, 3 (shards 165 to 262 s, shard 2 slowest), 5 (report produced) and 8 hold; `image` took 308 s cold. The 5-minute target was missed on the cold run (428 s wall time); points 4, 6 and 7 need a cached second run. Branch protection now requires `ci-ok` on `main` (admins may still push).
+
 ## Timings (fill in from the first real runs)
 
 Before: from the runs in issue #30. After: first run and a cached run of this branch.
 
 | Job | Before `d947a47` | Before `e72dff8` | After, cold | After, cached |
 |---|---|---|---|---|
-| fast feedback (`rust`) | 47 s | 70 s | | |
-| `deny` | 39 s | 41 s | | |
-| `image` | 33 s | 250 s | | |
-| e2e (`web` before; `build` + slowest shard + `e2e-report` after) | 189 s | 473 s | | |
-| wall time of the whole run | | | | |
+| fast feedback (`rust`) | 47 s | 70 s | 68 s | |
+| `deny` | 39 s | 41 s | 45 s | |
+| `image` | 33 s | 250 s | 308 s | |
+| e2e (`web` before; `build` + slowest shard + `e2e-report` after) | 189 s | 473 s | 108 s + 262 s (slowest shard, no. 2; others 165 to 178 s) + 24 s = about 395 s | |
+| wall time of the whole run | | | 428 s (run 50546159172, `main`, all green) | |
 
 Local reference (WSL2, 16 cores, software WebGL, shared with other busy agents: load average 10 to 50, so these numbers are pessimistic and noisy):
 
