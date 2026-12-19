@@ -279,7 +279,7 @@
         })),
         ...draft.map((p, i) => ({
           type: "Feature",
-          properties: { last: i === draft.length - 1, snapped: p.snapped },
+          properties: { last: i === draft.length - 1, snapped: p.snapped, index: i },
           geometry: point([p.lon, p.lat]),
         })),
       ],
@@ -367,7 +367,61 @@
     draft = [...draft, vertex];
   }
 
+  // Moving a point already set: press on it, drag, release. The point snaps (or stays free) like a new one.
+  let moving: number | null = null;
+  let movedAt = 0;
+
+  function pointAt(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent): number | null {
+    if (!drawing || !map) return null;
+    const { x, y } = event.point;
+    const hit = map.queryRenderedFeatures(
+      [
+        [x - 14, y - 14],
+        [x + 14, y + 14],
+      ],
+      { layers: ["layout-draft-points"] },
+    );
+    if (hit.length === 0) return null;
+    // Several points under the finger: the one nearest to it.
+    let best: { index: number; d: number } | null = null;
+    for (const f of hit) {
+      const i = Number(f.properties?.index);
+      const v = draft[i];
+      if (!v) continue;
+      const at = map.project([v.lon, v.lat]);
+      const d = Math.hypot(at.x - x, at.y - y);
+      if (!best || d < best.d) best = { index: i, d };
+    }
+    return best?.index ?? null;
+  }
+
+  function moveStart(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    if ("touches" in event.originalEvent && event.originalEvent.touches.length > 1) return;
+    const index = pointAt(event);
+    if (index === null) return;
+    moving = index;
+    map!.dragPan.disable();
+    hover = null;
+  }
+
+  function moveOn(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    if (moving === null) return;
+    const snap = snapAt(event.lngLat);
+    const vertex: BorderVertex = snap ? { lon: snap.lon, lat: snap.lat, snapped: true } : { lon: event.lngLat.lng, lat: event.lngLat.lat, snapped: false };
+    draft = draft.map((v, i) => (i === moving ? vertex : v));
+    movedAt = Date.now();
+  }
+
+  function moveEnd() {
+    if (moving === null) return;
+    moving = null;
+    movedAt = Date.now();
+    map?.dragPan.enable();
+  }
+
   function onMapClick(event: maplibregl.MapMouseEvent) {
+    // The click that ends a point move is not a new point.
+    if (Date.now() - movedAt < 400) return;
     if (drawing) {
       addPoint(event.lngLat);
       return;
@@ -631,6 +685,14 @@
     });
     m.on("click", onMapClick);
     m.on("mousemove", onMapMove);
+    m.on("mousedown", moveStart);
+    m.on("touchstart", moveStart);
+    m.on("mousemove", moveOn);
+    m.on("touchmove", moveOn);
+    m.on("mouseup", moveEnd);
+    m.on("touchend", moveEnd);
+    m.on("mouseenter", "layout-draft-points", () => drawing && (m.getCanvas().style.cursor = "grab"));
+    m.on("mouseleave", "layout-draft-points", () => drawing && (m.getCanvas().style.cursor = "crosshair"));
     mapReady = true;
   }
 
@@ -699,14 +761,21 @@
         {:else}
           <form class="card stack tight" onsubmit={saveArea} data-testid="draw-form">
             <h3>Neues Gebiet zeichnen</h3>
-            <p class="hint">Tippe die Grenze Punkt für Punkt auf die Karte. Nahe einer Strasse rastet der Punkt dort ein, am Dorfrand setzt du freie Punkte.</p>
+            <p class="hint">Tippe die Grenze Punkt für Punkt auf die Karte. Mit «Auf Strassen einrasten» rastet der Punkt an der nächsten Strasse ein, am Dorfrand wählst du «Frei zeichnen». Gesetzte Punkte kannst du verschieben: ziehe sie an die neue Stelle.</p>
             <p data-testid="draw-status">
               <strong data-testid="draft-points">{draft.length} {draft.length === 1 ? "Punkt" : "Punkte"}</strong>
               <span class="muted small" data-testid="draft-kinds"> ({snappedCount} auf Strasse, {draft.length - snappedCount} frei)</span>
             </p>
-            <button type="button" class="btn" class:primary={forceFree} aria-pressed={forceFree} data-testid="force-free" onclick={() => { forceFree = !forceFree; hover = null; }}>
-              {forceFree ? "Frei zeichnen (Einrasten aus)" : "Einrasten auf Strassen (an)"}
-            </button>
+            <div class="segment" role="radiogroup" aria-label="Einrasten">
+              <label class="seg" class:on={!forceFree}>
+                <input type="radio" name="snap" checked={!forceFree} onchange={() => { forceFree = false; }} data-testid="snap-on" />
+                <span>Auf Strassen einrasten</span>
+              </label>
+              <label class="seg" class:on={forceFree}>
+                <input type="radio" name="snap" checked={forceFree} onchange={() => { forceFree = true; hover = null; }} data-testid="force-free" />
+                <span>Frei zeichnen</span>
+              </label>
+            </div>
             {#if preview.length > 0}
               <div class="stack tight" data-testid="border-preview">
                 <strong>Grenzstücke: {preview.length}</strong>
@@ -733,7 +802,7 @@
               <p class="hint">
                 Zwischen zwei eingerasteten Punkten folgt die Grenze der Strasse auf dem kürzesten Weg; diese Stücke werden Grenzstücke
                 mit je einer Strassenseite für die beiden Gebiete. Du brauchst mindestens drei Punkte. «Gebiet speichern» schliesst die
-                Grenze vom letzten zum ersten Punkt (gepunktete Linie). Mit «Einrasten» schaltest du das Einrasten aus, um frei zu zeichnen.
+                Grenze vom letzten zum ersten Punkt (gepunktete Linie). Mit «Frei zeichnen» setzt du Punkte ohne Einrasten. Gesetzte Punkte verschiebst du durch Ziehen.
               </p>
               <ul class="plain key">
                 <li><i class="dot snapped"></i>Punkt auf der Strasse (blauer Punkt)</li>
@@ -999,6 +1068,42 @@
     border-radius: 50%;
     background: #fff;
     border: 3px solid #14213a;
+  }
+  .segment {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 2px solid var(--primary, #0b5cad);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .seg {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 48px;
+    padding: 4px 8px;
+    text-align: center;
+    font-weight: 700;
+    background: #fff;
+    color: var(--primary, #0b5cad);
+    cursor: pointer;
+  }
+  .seg + .seg {
+    border-left: 2px solid var(--primary, #0b5cad);
+  }
+  .seg.on {
+    background: var(--primary, #0b5cad);
+    color: #fff;
+  }
+  .seg input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
   }
   .key .dot.snapped {
     background: #0b4fd6;

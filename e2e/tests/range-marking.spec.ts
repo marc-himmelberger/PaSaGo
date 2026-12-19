@@ -6,7 +6,7 @@ test.use({ baseURL: DEMO_URL });
 
 const AUTH = { Authorization: `Bearer ${ADMIN_PASSWORD}` };
 
-test("range drag, multi-street selection and border halves (FR-23, FR-24)", async ({ request, browser }) => {
+test("range drag, whole street and border halves (FR-23, FR-24)", async ({ request, browser }) => {
   // Nord: Hauptstrasse (way 1001, 10 pieces of 10 m) and Kurzgasse (1002); Süd: Mittelweg (1003).
   const layout = await (
     await request.post("/api/admin/municipalities/1/layouts", { headers: AUTH, data: { name: "Zugverein Reichweite" } })
@@ -68,7 +68,7 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await anna.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
   await anna.mouse.move(to.x, to.y, { steps: 4 });
   await anna.mouse.up();
-  await expect(anna.getByTestId("mark-feedback")).toContainText("Hauptstrasse (Bereich) markiert");
+  await expect(anna.getByTestId("mark-feedback")).toContainText("Hauptstrasse (Abschnitte) markiert");
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(49);
   expect(await collected(ben)).toBeLessThan(51);
   await openMenu(anna, "history");
@@ -77,36 +77,23 @@ test("range drag, multi-street selection and border halves (FR-23, FR-24)", asyn
   await showOnMap(anna, "Hauptstrasse, 50 m");
   await openTab(anna, "tools"); // showing it on the map folded the sheet
 
-  // 2. Selection: Hauptstrasse (rest) and Mittelweg picked in a row, confirmed as one action.
+  // 2. Ganze Strasse: one tap marks the rest of Hauptstrasse as ONE action; undo reverts all of it.
   // The page ignores clicks for 400 ms after a drag (the click that follows the mouse button release).
   await clickGuard(anna);
   await anna.getByTestId("tool-tap").check();
-  await anna.getByTestId("multi-toggle").check();
   const before = await collected(anna);
   const tapHaupt = screenOf(anna, center, 8.0, 47.0008);
   await anna.mouse.click(tapHaupt.x, tapHaupt.y);
-  const tapMittel = screenOf(anna, center, 8.0007905, 47.00012);
-  await anna.mouse.click(tapMittel.x, tapMittel.y);
-  await expect(anna.getByTestId("selection")).toHaveAttribute("data-count", "2");
-  await quiet(anna, 500);
-  expect(await collected(anna)).toBe(before); // nothing is marked before confirming
-  await anna.getByTestId("selection-confirm").click();
-  await expect(anna.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
-  await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(before + 50);
+  await expect(anna.getByTestId("mark-feedback")).toContainText("Hauptstrasse markiert");
+  await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeGreaterThan(before + 49);
   await openMenu(anna, "history");
-  await expect(anna.getByTestId("history-entry")).toHaveCount(2); // one entry for the whole selection
-
-  // Undoing the selection reverts both streets at once.
+  await expect(anna.getByTestId("history-entry")).toHaveCount(2);
   const marked = await collected(anna);
-  await expect(anna.getByTestId("history-streets").first()).toHaveText(/Hauptstrasse, \d+ m · Mittelweg, \d+ m/);
-  await showOnMap(anna, /^Hauptstrasse, \d+ m · Mittelweg, \d+ m$/);
-  await openMenu(anna, "history");
   await anna.getByTestId("undo").first().click();
   await closeMenu(anna);
   await expect.poll(() => collected(ben), { timeout: 10_000 }).toBeCloseTo(before, 0);
   expect(marked).toBeGreaterThan(before);
   await openTab(anna, "tools");
-  await anna.getByTestId("multi-toggle").uncheck();
 
   // 3. Halves: Kurzgasse piece 0 is a border piece. One half alone, then both together.
   const east = screenOf(anna, center, 8.0003953, 47.00008);
@@ -160,7 +147,7 @@ test("one drag across two streets marks the pieces under the finger on both (FR-
   await page.mouse.down();
   for (const p of points.slice(1)) await page.mouse.move(p.x, p.y, { steps: 5 });
   await page.mouse.up();
-  await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen (Bereich) markiert");
+  await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen (Abschnitte) markiert");
   await openMenu(page, "history");
   await expect(page.getByTestId("history-entry")).toHaveCount(1);
   await expect(page.getByTestId("history-streets")).toHaveText(/^Hauptstrasse, \d+ m · Kurzgasse, \d+ m$/);

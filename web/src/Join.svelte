@@ -27,6 +27,8 @@
   import HistoryFocus from "./HistoryFocus.svelte";
   import type { Focus } from "./historyFocus";
   import ProgressBar from "./ProgressBar.svelte";
+  import ToolIcon from "./ToolIcon.svelte";
+  import AreaIcon from "./AreaIcon.svelte";
   import MapTools from "./MapTools.svelte";
   import Sheet, { type Snap } from "./Sheet.svelte";
   import Toast from "./Toast.svelte";
@@ -112,11 +114,9 @@
   let noticeDismissed = $state("");
   // "off" (default): the map only pans; "tap"/"drag" mark. Opening any other tab switches it off again.
   let tool = $state<"off" | "tap" | "drag">("off");
-  let multi = $state(false);
   $effect(() => {
     if (tab !== "tools") tool = "off";
   });
-  let selected = $state(0);
   // The map follows the own vehicle while a position is shared; a manual pan pauses it.
   let follow = $state(false);
   let runActive = $state(false);
@@ -274,11 +274,11 @@
       dragRotate: false,
       pitchWithRotate: false,
       maxPitch: 0,
+      // The OSM attribution is in the overflow menu ("Info und Karte"), not on the map.
       attributionControl: false,
     });
     m.touchZoomRotate.disableRotation();
     m.touchPitch.disable();
-    m.addControl(new maplibregl.AttributionControl({ compact: true }), "bottom-left");
     // The free map is the part between the top bar and the closed sheet (phone), or right of the
     // left column (wide screens): centre there, so the collection point is not under a bar.
     const hud = document.querySelector('[data-testid="hud"]')?.getBoundingClientRect();
@@ -297,9 +297,6 @@
       roads = m.queryRenderedFeatures({ layers: ["roads"] }).length;
     });
     m.on("load", async () => {
-      // The attribution starts open; keep it closed until somebody asks for it.
-      m.getContainer().querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
-      m.getContainer().querySelector("details.maplibregl-ctrl-attrib")?.removeAttribute("open");
       const pieces = await (
         await fetch(`/api/collections/${token}/pieces`, { headers: headers() })
       ).json();
@@ -501,7 +498,10 @@
   });
 
   function tabLabel(id: Tab): string {
-    return id === "vehicle" ? (myVehicle?.team_name ?? "Fahrzeug") : id === "areas" ? (myArea?.name ?? "Gebiete") : "Markieren";
+    if (id === "vehicle") return myVehicle?.team_name ?? "Fahrzeug";
+    if (id === "areas") return myArea?.name ?? "Gebiete";
+    // The marking tab shows the chosen tool.
+    return tool === "tap" ? "Ganze Strasse" : tool === "drag" ? "Abschnitte" : "Aus";
   }
 </script>
 
@@ -567,12 +567,6 @@
           <button type="button" aria-label="Hinweis schliessen" onclick={() => (noticeDismissed = ownAreaNotice ?? "")}>✕</button>
         </p>
       {/if}
-      {#if multi && tool !== "off" && selected === 0 && !view.closed}
-        <p class="banner hint" role="status" data-testid="multi-hint">
-          <span>Tippe Strassen an, dann bestätige.</span>
-          <button type="button" onclick={() => (multi = false)}>Beenden</button>
-        </p>
-      {/if}
       {#if !hintShown && !hintTimedOut && !nextStep && snap === "peek" && !view.closed && tool === "tap" && ownAreaNotice === undefined}
         <p class="banner hint" role="status" data-testid="tap-hint">
           <span>{TAP_HINT}</span>
@@ -606,6 +600,8 @@
             onclick={() => chooseTab(id)}
           >
             {#if id === "vehicle" && myVehicle}<VehicleIcon id={myVehicle.icon} size={24} />{/if}
+            {#if id === "areas"}<AreaIcon color={myArea ? areaColor((view?.areas ?? []).indexOf(myArea)) : undefined} size={24} />{/if}
+            {#if id === "tools"}<ToolIcon id={tool} size={24} />{/if}
             <span class="label">{tabLabel(id)}</span>
             {#if nextStep === id}<span class="dot" aria-label="Nächster Schritt"></span>{/if}
           </button>
@@ -644,6 +640,7 @@
               ownVehicleId={myVehicle?.id}
               closed={view?.closed}
               {follow}
+              layoutKey={`${snap}-${Math.round(sheetPx)}`}
               onFix={(fix) => run?.onFix(fix)}
             />
           {/snippet}
@@ -671,8 +668,6 @@
           closed={view.closed}
           me={view.me.id}
           bind:tool
-          bind:multi
-          bind:selected
           bind:streetNames
           onMarked={marked}
         />

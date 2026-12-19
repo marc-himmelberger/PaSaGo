@@ -113,15 +113,34 @@ test("the admin draws areas along the border streets: points snap, the route fol
   await page.getByTestId("undo-point").click();
   await expect(page.getByTestId("draft-points")).toHaveText("3 Punkte");
   await page.getByTestId("force-free").click();
-  await click(8.0, 47.0005);
+  await click(8.0004, 47.0005); // (a press on a point already set would move it)
   await expect(page.getByTestId("draft-kinds")).toContainText("3 auf Strasse, 1 frei");
   await page.getByTestId("undo-point").click();
   await click(7.9999, 47.00005);
   await expect(page.getByTestId("draft-kinds")).toContainText("3 auf Strasse, 1 frei");
+  await page.getByTestId("snap-on").click();
+  await page.getByTestId("undo-point").click();
+  await click(7.9999, 47.00005);
+  await expect(page.getByTestId("draft-kinds")).toContainText("3 auf Strasse, 1 frei");
+
+  // A point already set can be moved: drag the free corner onto Bremgartenstrasse, it snaps; drag it back, it is free again.
+  const box = (await map.boundingBox())!;
+  const drag = async (from: [number, number], to: [number, number]) => {
+    const a = await pointOnBox(map, BOX, from[0], from[1]);
+    const b = await pointOnBox(map, BOX, to[0], to[1]);
+    await page.mouse.move(box.x + a.x, box.y + a.y);
+    await page.mouse.down();
+    await page.mouse.move(box.x + b.x, box.y + b.y, { steps: 8 });
+    await page.mouse.up();
+  };
+  await drag([7.9999, 47.00005], [8.001, 47.0003]);
+  await expect(page.getByTestId("draft-points")).toHaveText("4 Punkte");
+  await expect(page.getByTestId("draft-kinds")).toContainText("4 auf Strasse, 0 frei");
   await page.getByTestId("force-free").click();
-  await page.getByTestId("undo-point").click();
-  await click(7.9999, 47.00005);
+  await drag([8.001, 47.0003], [7.9999, 47.00005]);
+  await expect(page.getByTestId("draft-points")).toHaveText("4 Punkte");
   await expect(page.getByTestId("draft-kinds")).toContainText("3 auf Strasse, 1 frei");
+  await page.getByTestId("snap-on").click();
   await page.getByTestId("area-name").fill("Südwest");
   await page.getByRole("button", { name: "Gebiet speichern" }).click();
   await expect(page.getByTestId("area")).toHaveCount(1);

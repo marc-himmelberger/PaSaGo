@@ -13,6 +13,7 @@ import init, {
   queue_push_position,
   rank_areas,
   tap_targets,
+  street_targets,
   choose_tap,
   range_targets,
   path_targets,
@@ -40,6 +41,8 @@ export async function loadDomain(): Promise<{
   collectedAreas: (logJson: string, piecesJson: string) => string;
   /** The pieces a tap marks (see `domain::tap`): pieces as JSON list, tap as `{way, index, side?}`. */
   tapTargets: (piecesJson: string, tapJson: string) => string;
+  /** The pieces of the whole street in the tapped area ("Ganze Strasse"); pieces carry `street`. */
+  streetTargets: (piecesJson: string, tapJson: string) => string;
   /** Which street a tap means (see `domain::tap::choose_tap`): `[{way, index, distance}]` in, `{kind: "none"|"pick"|"ask", ...}` out. */
   chooseTap: (candidatesJson: string) => string;
   /** Starts a run in `"collect"` or `"control"` mode on the collection's pieces (JSON, as for `tapTargets`). */
@@ -78,6 +81,7 @@ export async function loadDomain(): Promise<{
     historyFocus: history_focus,
     collectedAreas: collected_areas,
     tapTargets: tap_targets,
+    streetTargets: street_targets,
     chooseTap: choose_tap,
     rangeTargets: range_targets,
     pathTargets: path_targets,

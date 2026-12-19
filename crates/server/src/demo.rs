@@ -381,6 +381,11 @@ fn add_default_areas(
 /// the imported street data at seed time; nothing about them is committed.
 pub const BORDER_STREETS: [&str; 2] = ["Mellingerstrasse", "Bremgartenstrasse"];
 
+/// OpenStreetMap ways of the Niederrohrdorf demo that are marked "not relevant" (excluded): three small
+/// side streets right next to the Bremgartenstrasse, south of the Holzrütistrasse. A way that the data
+/// does not have is skipped, so other municipalities are not affected.
+pub const EXCLUDED_WAYS: [i64; 3] = [891_679_875, 891_679_894, 942_211_487];
+
 /// How the areas of a demo collection were made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LayoutKind {
@@ -445,6 +450,85 @@ pub fn add_demo_areas(
     })
 }
 
+/// How near (metres) a corner of the derived polygon has to be to a street node to count as a
+/// point on the street.
+const SNAP_M: f64 = 2.0;
+
+/// Length of a polyline in metres.
+fn length_m(points: &[Coord]) -> f64 {
+    points
+        .windows(2)
+        .map(|w| domain::polyline_length_m(&[w[0], w[1]]))
+        .sum()
+}
+
+/// The border points of an area polygon: corners on a street are snapped points, the others are
+/// free points at the village edge. Of a run of snapped corners only as many are kept as the
+/// route along the streets needs to run exactly where the run runs (a longer jump could take a
+/// shorter way over other streets).
+fn border_vertices(
+    graph: &domain::border_route::StreetGraph,
+    on_border_street: &dyn Fn(usize) -> bool,
+    polygon: &[Coord],
+) -> Vec<domain::border_route::BorderVertex> {
+    use domain::border_route::BorderVertex;
+    let snapped: Vec<Option<Coord>> = polygon
+        .iter()
+        .map(|c| {
+            graph.snap(*c, SNAP_M).map(|s| Coord {
+                lon: s.lon,
+                lat: s.lat,
+            })
+        })
+        .collect();
+    // Start at a free corner, so no run wraps around the end of the list.
+    let start = snapped.iter().position(Option::is_none).unwrap_or(0);
+    let n = polygon.len();
+    let at = |i: usize| (start + i) % n;
+    let vertex = |c: Coord, snapped: bool| BorderVertex {
+        lon: c.lon,
+        lat: c.lat,
+        snapped,
+    };
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < n {
+        let Some(first) = snapped[at(i)] else {
+            out.push(vertex(polygon[at(i)], false));
+            i += 1;
+            continue;
+        };
+        let mut end = i;
+        while end + 1 < n && snapped[at(end + 1)].is_some() {
+            end += 1;
+        }
+        let run: Vec<Coord> = (i..=end).filter_map(|k| snapped[at(k)]).collect();
+        out.push(vertex(first, true));
+        let mut from = 0;
+        while from + 1 < run.len() {
+            // The farthest corner the route still reaches along the run itself.
+            let mut best = from + 1;
+            for to in from + 2..run.len() {
+                let along = length_m(&run[from..=to]);
+                let exact = graph
+                    .route(run[from], run[to])
+                    .is_some_and(|(coords, route)| {
+                        // Only along the border streets, and as long as the run itself.
+                        route.iter().all(|r| on_border_street(r.piece))
+                            && (length_m(&coords) - along).abs() <= along * 0.005 + 1.0
+                    });
+                if exact {
+                    best = to;
+                }
+            }
+            out.push(vertex(run[best], true));
+            from = best;
+        }
+        i = end + 1;
+    }
+    out
+}
+
 /// The layout around the roundabout of two border streets (issue 28): one area per sector, whole
 /// pieces by polygon, and the pieces of the two streets as border pieces with a half per side
 /// (PRD FR-4). `None` if the data lacks the streets or they do not cross near each other.
@@ -465,25 +549,45 @@ fn add_border_areas(
     let Some(found) = border_layout(&geometry, border) else {
         return Ok(None);
     };
+    // The areas are drawn like the admin draws them (ADR 0006): points on the border streets are
+    // snapped, the route between them follows the streets; the village edge is free points.
+    let graph = domain::border_route::StreetGraph::new(
+        &pieces
+            .iter()
+            .map(|p| p.geometry.clone())
+            .collect::<Vec<_>>(),
+    );
     let mut area_ids = Vec::new();
     for (name, polygon) in &found.areas {
-        let Some(area) = store.create_area(layout.id, name, polygon)? else {
-            return Ok(None);
-        };
-        area_ids.push(area.id);
+        let vertices = border_vertices(
+            &graph,
+            &|i| {
+                pieces[i]
+                    .street_name
+                    .as_deref()
+                    .is_some_and(|n| border.contains(&n))
+            },
+            polygon,
+        );
+        match store.create_bordered_area(layout.id, name, &vertices)? {
+            crate::store::BorderOutcome::Created(area) => area_ids.push(area.id),
+            _ => {
+                for id in area_ids {
+                    store.delete_area(layout.id, id)?;
+                }
+                return Ok(None);
+            }
+        }
     }
-    for h in &found.halves {
-        let piece = &pieces[h.piece];
-        store.set_piece_halves(
-            layout.id,
-            piece.osm_way_id,
-            piece.index,
-            [
-                (domain::Side::Left, Some(area_ids[h.left])),
-                (domain::Side::Right, Some(area_ids[h.right])),
-            ],
-        )?;
+    for way in EXCLUDED_WAYS {
+        store.set_street_marking(layout.id, way, Some(domain::Marking::NotRelevant))?;
     }
+    let border_pieces = store
+        .layout_piece_details(layout.id)?
+        .unwrap_or_default()
+        .iter()
+        .filter(|d| matches!(d.assignment, domain::PieceAssignment::Halves { .. }))
+        .count();
     let mut whole = Vec::new();
     for id in &area_ids {
         whole.push(usize::try_from(store.area_piece_count(*id)?).unwrap_or(0));
@@ -492,7 +596,7 @@ fn add_border_areas(
         point: Some(found.roundabout),
         kind: LayoutKind::BorderStreets {
             whole,
-            border: found.halves.len(),
+            border: border_pieces,
         },
     }))
 }

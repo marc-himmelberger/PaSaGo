@@ -47,7 +47,7 @@ A street between two intersections. The group of pieces that one tap marks (with
 _Avoid_: Route, segment, road
 
 **Street** (Strasse):
-The pieces of one street name that are connected (over shared end points, or over a gap of up to 60 m such as a roundabout) – whatever number of OpenStreetMap ways it is split into. What "Ganze Strasse wählen" selects. Not the same as a Street Section.
+The pieces of one street name that are connected (over shared end points, or over a gap of up to 60 m such as a roundabout) – whatever number of OpenStreetMap ways it is split into. What "Ganze Strasse wählen" (admin editor) and the marking tool "Ganze Strasse" select. Not the same as a Street Section.
 _Avoid_: Way (OSM term), road
 
 **Piece** (Stück):
@@ -78,13 +78,9 @@ _Avoid_: Flag, tag, blocklist
 To set Open pieces to Collected by hand (a tap on a street section) or later by GPS. It is an operation in the operation log; it never lowers a status. Not to be confused with a Marking, which is a label of an area layout.
 _Avoid_: Tick (in code), check off, flag
 
-**Range** (Bereich):
+**Range** (Bereich; the marking tool is called "Abschnitte" in the UI):
 The pieces that a one-finger drag along the streets covers: on each street the finger follows, from the piece at the start of its run to the piece at its end, within the area where that run started. A drag may change streets (round a corner, over an intersection); it is still one range. It is marked like a street section.
 _Avoid_: Stretch, interval, slice
-
-**Selection** (Auswahl):
-Several street sections or ranges the participant has picked in a row and confirms together. Confirming marks them as one action: one operation, one entry in the History, undone as a whole.
-_Avoid_: Batch, multi-select (in docs), basket
 
 **Mark Area** (Gebiet als gesammelt markieren):
 To Mark all remaining Open, relevant (not Excluded) pieces and halves of one Area in a single operation, after the participant confirmed how much of the Area is still open. It is one undoable History entry and leaves the same state as driving the Area with GPS.
@@ -124,7 +120,7 @@ _Avoid_: Avatar, emoji, symbol (in code)
 The operator who sets up municipalities, areas and collections.
 _Avoid_: Admin, organiser, coordinator
 
-**Claim** (Gebiet übernehmen):
+**Claim** (Gebiet beitreten):
 A vehicle's informational choice of an area; it never blocks anyone from marking elsewhere.
 _Avoid_: Assignment, allocation, beanspruchen, zuweisen
 

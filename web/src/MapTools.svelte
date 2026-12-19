@@ -32,10 +32,10 @@
       class:on={follow}
       aria-pressed={follow}
       data-testid="follow-toggle"
+      aria-label="Auf mein Fahrzeug zentrieren"
       onclick={() => (follow = !follow)}
     >
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor" /><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.4" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" /></svg>
-      <span>Zentrieren</span>
     </button>
   {/if}
   <button type="button" class="round" aria-label="Legende" aria-pressed={legend} data-testid="legend-toggle" onclick={() => (legend = !legend)}>
@@ -85,8 +85,9 @@
     gap: 8px;
   }
   .mode {
+    width: 48px;
     height: 48px;
-    padding: 0 14px 0 12px;
+    padding: 0;
     border-radius: 24px;
   }
   .mode.on,

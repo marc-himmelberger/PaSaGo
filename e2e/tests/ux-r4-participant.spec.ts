@@ -41,39 +41,6 @@ async function centerOf(request: APIRequestContext, page: Page, token: string) {
 
 const collected = async (page: Page) => Number(await page.getByTestId("overall-progress").getAttribute("data-collected-m"));
 
-test("the multi-street selection is confirmed with the sheet closed (US 27, FR-24)", async ({ request, browser }) => {
-  const c = await collectionWithStreets(request, "2027-07-01");
-  const page = await phone(browser, c.join_path);
-  const center = await centerOf(request, page, c.token);
-
-  await openTab(page, "tools");
-  await page.getByTestId("tool-tap").check();
-  await page.getByTestId("multi-toggle").check();
-  await page.getByTestId("tab-tools").tap(); // the active tab again closes the sheet
-  await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
-  await expect(page.getByTestId("selection")).toHaveCount(0); // no bar while nothing is selected
-  await sheetSettled(page);
-
-  const haupt = screenOf(page, center, 8.0, 47.0008);
-  const mittel = screenOf(page, center, 8.0007905, 47.00012);
-  await page.touchscreen.tap(haupt.x, haupt.y);
-  await page.touchscreen.tap(mittel.x, mittel.y);
-  await expect(page.getByTestId("selection")).toHaveAttribute("data-count", "2");
-  expect(await collected(page)).toBe(0);
-
-  // Playwright refuses to tap an inert element: this is the check that the bar is active.
-  await page.getByTestId("selection-confirm").tap();
-  await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
-  await expect.poll(() => collected(page), { timeout: 10_000 }).toBeGreaterThan(50);
-
-  // Verwerfen works the same way.
-  await clickGuard(page);
-  await page.touchscreen.tap(haupt.x, haupt.y);
-  await expect(page.getByTestId("selection")).toHaveAttribute("data-count", "1");
-  await page.getByTestId("selection-clear").tap();
-  await expect(page.getByTestId("selection")).toHaveCount(0);
-});
-
 test("the tapped street is named, the nearest street wins and a tap far from any street marks nothing", async ({ request, browser }) => {
   const c = await collectionWithStreets(request, "2027-07-02");
   const page = await phone(browser, c.join_path);

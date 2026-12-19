@@ -8,11 +8,15 @@
 //! it; pieces are the smallest unit with a status, so this is the finest
 //! resolution there is.
 //!
+//! "Ganze Strasse" ([`street_targets`]) goes further: it marks the whole street (all connected
+//! pieces of the same name, [`crate::street`]) in the tapped area.
+//!
 //! One tap marks the section's pieces in the *current area*: the area of the
 //! tapped piece (or of the tapped half of a border piece). Pieces of the
 //! section that belong to another area are left alone.
 
 use crate::oplog::PieceTarget;
+use crate::street::{StreetPiece, street_of};
 use crate::{Coord, PieceAssignment, Side, polyline_length_m};
 use serde::{Deserialize, Serialize};
 
@@ -218,6 +222,74 @@ pub fn tap_targets(
         .collect()
 }
 
+/// The pieces (or halves) a tap marks when the whole street is meant: every piece of the street
+/// (see [`crate::street::street_of`]) that lies in the tapped area, also across ways and over
+/// junctions. `names` holds the street name of each piece, in the order of `pieces`.
+#[must_use]
+pub fn street_targets(
+    pieces: &[SectionPiece],
+    names: &[Option<String>],
+    way: i64,
+    index: i64,
+    side: Option<Side>,
+) -> Vec<PieceTarget> {
+    let Some(tapped) = pieces.iter().find(|p| p.way == way && p.index == index) else {
+        return Vec::new();
+    };
+    let area = match (tapped.assignment, side) {
+        (PieceAssignment::Whole(a), _) => Some(a),
+        (PieceAssignment::Unassigned, _) => None,
+        (PieceAssignment::Halves { left, .. }, Some(Side::Left)) => left,
+        (PieceAssignment::Halves { right, .. }, Some(Side::Right)) => right,
+        (PieceAssignment::Halves { .. }, None) => {
+            return vec![PieceTarget {
+                way,
+                index,
+                side: None,
+            }];
+        }
+    };
+    let street_pieces: Vec<StreetPiece> = pieces
+        .iter()
+        .enumerate()
+        .map(|(i, p)| StreetPiece {
+            way: p.way,
+            index: p.index,
+            street_name: names.get(i).and_then(|n| n.as_deref()),
+            geometry: &p.geometry,
+        })
+        .collect();
+    street_of(&street_pieces, way, index)
+        .into_iter()
+        .filter_map(|m| {
+            pieces
+                .iter()
+                .find(|p| p.way == m.way && p.index == m.index)
+                .and_then(|p| target_in_area(p, area))
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+struct WireName {
+    street: Option<String>,
+}
+
+/// For the browser: [`street_targets`] on a JSON list of pieces (as for [`tap_targets_json`],
+/// plus `street`) and a tap `{"way", "index", "side"?}`; returns the targets as JSON.
+///
+/// # Errors
+/// If the pieces are not valid JSON of the expected shape.
+pub fn street_targets_json(pieces_json: &str, tap_json: &str) -> Result<String, serde_json::Error> {
+    let pieces = pieces_from_json(pieces_json)?;
+    let names: Vec<WireName> = serde_json::from_str(pieces_json)?;
+    let names: Vec<Option<String>> = names.into_iter().map(|n| n.street).collect();
+    let tap: PieceTarget = serde_json::from_str(tap_json)?;
+    serde_json::to_string(&street_targets(
+        &pieces, &names, tap.way, tap.index, tap.side,
+    ))
+}
+
 /// The target that marks exactly the part of `piece` that belongs to `area`, if any.
 pub(crate) fn target_in_area(piece: &SectionPiece, area: Option<i64>) -> Option<PieceTarget> {
     let side = match piece.assignment {
@@ -416,5 +488,33 @@ mod tests {
             [(1, 1, None), (1, 2, None)]
         );
         assert!(tap_targets(&pieces, 9, 0, None).is_empty());
+    }
+
+    #[test]
+    fn the_whole_street_runs_over_junctions_and_ways_but_stays_in_the_tapped_area() {
+        // Two ways of "Hauptstrasse" end to end, a crossing at the join; the last piece is in area 2.
+        let mut pieces = street(1, 8.0, 3, whole(1));
+        let mut second = street(2, 8.0, 3, whole(1));
+        for (i, p) in second.iter_mut().enumerate() {
+            #[allow(clippy::cast_precision_loss)]
+            let lat = 47.0 + (3 + i) as f64 * STEP;
+            p.geometry = vec![c(8.0, lat), c(8.0, lat + STEP)];
+        }
+        second[2].assignment = whole(2);
+        pieces.extend(second);
+        let names: Vec<Option<String>> = vec![Some("Hauptstrasse".into()); pieces.len()];
+        let all = street_targets(&pieces, &names, 1, 1, None);
+        assert_eq!(
+            indices(&all),
+            [
+                (1, 0, None),
+                (1, 1, None),
+                (1, 2, None),
+                (2, 0, None),
+                (2, 1, None)
+            ]
+        );
+        // A tap section would stop at the way boundary; the whole street does not.
+        assert_eq!(tap_targets(&pieces, 1, 1, None).len(), 3);
     }
 }

@@ -5,13 +5,19 @@
   // Every marking ends in a toast with a one-tap "Rückgängig" (toast.svelte.ts, undo.ts).
   // Progress and the area list live in the page (Join.svelte, Claims.svelte).
   //
-  // Panning and marking: in "Aus" (the default) nothing marks and the map pans. In "Antippen" a tap marks and a drag pans the map. In "Ziehen" a one-finger
+  // Panning and marking: in "Aus" (the default) nothing marks and the map pans. In "Ganze Strasse" a tap marks the
+  // whole street (in the tapped area) and a drag pans the map. In "Abschnitte" a one-finger
   // drag that starts on a street marks the pieces under the finger path (the map does not pan then),
   // also across street changes (domain::range::path_targets). Panning stays possible with a drag that
   // starts next to every street, and with two fingers (a second finger cancels the marking drag and
   // MapLibre pans and zooms as usual). The mode is explicit (the switch here), never guessed from a gesture.
+  //
+  // The yellow highlight shows exactly what will be marked: in "Abschnitte" the pieces under the finger path
+  // (as the domain code computes them), in "Ganze Strasse" the whole street once the finger rests on it. A touch
+  // that turns out to be a pan highlights nothing.
   import { onMount } from "svelte";
   import type maplibregl from "maplibre-gl";
+  import ToolIcon from "./ToolIcon.svelte";
   import { loadDomain } from "./domain";
   import { HIT_LAYER, piecesNear } from "./map";
   import { showToast } from "./toast.svelte";
@@ -27,8 +33,6 @@
     me,
     tool = $bindable("off"),
     streetNames = $bindable({}),
-    multi = $bindable(false),
-    selected = $bindable(0),
     onMarked,
     onState,
   }: {
@@ -38,14 +42,10 @@
     closed: boolean;
     /** The participant's id: marks waiting in the offline queue show at once. */
     me: number;
-    /** "off": the map only pans (default); "tap" marks a section, "drag" a range (FR-24). */
+    /** "off": the map only pans (default); "tap" marks the whole street, "drag" sections along the finger (FR-24). */
     tool?: "off" | "tap" | "drag";
     /** Street names by OSM way id, for the History. */
     streetNames?: Record<number, string>;
-    /** Whether several streets are chosen before they are marked (the page shows a hint while none is). */
-    multi?: boolean;
-    /** How many streets are selected, not yet marked. */
-    selected?: number;
     /** Called after something was marked by hand. */
     onMarked?: () => void;
     /** Called with every new state of the operation log. */
@@ -73,14 +73,18 @@
   let wireJson = "[]";
   const log = $derived(getLog(token, session, me));
   let both = $state(false);
-  let selection = $state<{ label: string; count: number; targets: PieceTarget[] }[]>([]);
-  const streetCount = $derived(selection.reduce((n, g) => n + g.count, 0));
   let preview = new Set<string>();
   /** The street under the finger or pointer: highlighted and named before and while it is marked. */
   let candidate = $state<string | undefined>();
   let candidateKeys = new Set<string>();
   let candidateTimer: ReturnType<typeof setTimeout> | undefined;
   let ignoreClicksUntil = 0;
+
+  const TOOLS = [
+    { id: "off", label: "Aus" },
+    { id: "tap", label: "Ganze Strasse" },
+    { id: "drag", label: "Abschnitte" },
+  ] as const;
 
   const headers = () => ({ "X-Session": session() });
 
@@ -94,7 +98,17 @@
     const source = map?.getSource("pieces") as maplibregl.GeoJSONSource | undefined;
     if (!source || features.length === 0) return;
     const known = logState?.pieces ?? {};
-    const picked = new Set([...selection.flatMap((g) => g.targets.map(keyOf)), ...preview, ...candidateKeys]);
+    const picked = new Set([...preview, ...candidateKeys]);
+    // What is highlighted, for the tests: exactly the pieces that the next marking will cover.
+    if (map) {
+      const el = map.getContainer();
+      el.dataset.highlight = [...picked].sort().join(",");
+      el.dataset.collected = Object.entries(known)
+        .filter(([, e]) => e.left === "collected" || e.right === "collected")
+        .map(([k]) => k)
+        .sort()
+        .join(",");
+    }
     const painted = features.map((f) => {
       const key = `${f.properties.way}:${f.properties.index}`;
       const entry = known[key];
@@ -117,6 +131,7 @@
       way: f.properties.way,
       index: f.properties.index,
       geometry: f.geometry.coordinates,
+      street: f.properties.street,
       area_id: f.properties.area_id,
       left_area_id: f.properties.left_area_id,
       right_area_id: f.properties.right_area_id,
@@ -166,34 +181,10 @@
 
   const keyOf = (t: PieceTarget) => `${t.way}:${t.index}`;
 
-  /** A tap or drag found these targets: mark them at once, or add them to the selection (FR-24). */
-  async function chosen(targets: PieceTarget[], label: string, count = 1) {
+  /** A tap or drag found these targets: mark them at once. */
+  async function chosen(targets: PieceTarget[], label: string) {
     if (targets.length === 0) return;
-    if (!multi) return send(targets, label);
-    const touched = new Set(targets.map(keyOf));
-    if (selection.some((g) => g.targets.some((t) => touched.has(keyOf(t))))) {
-      // Choosing a selected street again takes it out of the selection.
-      selection = selection.filter((g) => !g.targets.some((t) => touched.has(keyOf(t))));
-    } else {
-      selection = [...selection, { label, count, targets }];
-    }
-    paint();
-  }
-
-  /** The whole selection as ONE operation: one history entry, undone as a whole. */
-  async function confirmSelection() {
-    if (selection.length === 0) return;
-    const domain = await loadDomain();
-    const targets: PieceTarget[] = JSON.parse(domain.mergeTargets(JSON.stringify(selection.map((g) => g.targets))));
-    const what = selection.length === 1 ? selection[0].label : `${streetCount} Strassen`;
-    selection = [];
-    paint();
-    await send(targets, what);
-  }
-
-  function clearSelection() {
-    selection = [];
-    paint();
+    await send(targets, label);
   }
 
   async function tap(event: maplibregl.MapMouseEvent) {
@@ -228,7 +219,7 @@
     const domain = await loadDomain();
     const { props, side } = found;
     const tapJson = JSON.stringify({ way: props.way, index: props.index, ...(side ? { side } : {}) });
-    let targets: PieceTarget[] = JSON.parse(domain.tapTargets(wireJson, tapJson));
+    let targets: PieceTarget[] = JSON.parse(domain.streetTargets(wireJson, tapJson));
     if (both) targets = JSON.parse(domain.bothHalves(JSON.stringify(targets)));
     await chosen(targets, props.street ?? "Strasse");
   }
@@ -240,6 +231,7 @@
 
   function clearCandidate() {
     clearTimeout(candidateTimer);
+    cancelHold();
     candidate = undefined;
     if (candidateKeys.size > 0) {
       candidateKeys = new Set();
@@ -247,24 +239,48 @@
     }
   }
 
-  /** On touch or press: highlights the nearest street and names it, before the tap marks it. */
-  async function showCandidate(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+  /** The finger or mouse rests on a street ("Ganze Strasse"): highlight and name the street that a tap would mark. */
+  let candidateRun = 0;
+  async function showCandidate(point: { x: number; y: number }) {
     clearTimeout(candidateTimer);
+    const run = ++candidateRun;
     if (closed) return;
-    const found = pick(event.point);
+    const found = pick(point);
     if (!found) return clearCandidate();
-    candidate = found.props.street ?? "Strasse ohne Namen";
     const domain = await loadDomain();
+    if (run !== candidateRun) return; // the touch moved on (a pan) or ended meanwhile
     const tapJson = JSON.stringify({ way: found.props.way, index: found.props.index, ...(found.side ? { side: found.side } : {}) });
-    candidateKeys = new Set((JSON.parse(domain.tapTargets(wireJson, tapJson)) as PieceTarget[]).map(keyOf));
+    candidate = found.props.street ?? "Strasse ohne Namen";
+    candidateKeys = new Set((JSON.parse(domain.streetTargets(wireJson, tapJson)) as PieceTarget[]).map(keyOf));
     paint();
     candidateTimer = setTimeout(clearCandidate, 2500);
+  }
+
+  /** A touch rests this long on one spot before it counts as "pointing at a street". */
+  const HOLD_MS = 150;
+  /** Moving further than this (screen px) turns a touch into a pan or drag: nothing is highlighted then. */
+  const MOVE_PX = 5;
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let touchAt: { x: number; y: number } | undefined;
+
+  function holdStart(point: { x: number; y: number }) {
+    cancelHold();
+    touchAt = point;
+    holdTimer = setTimeout(() => void showCandidate(point), HOLD_MS);
+  }
+
+  function cancelHold() {
+    clearTimeout(holdTimer);
+    holdTimer = undefined;
+    candidateRun++; // an answer still on its way is dropped
   }
 
   // Dragging along the streets (FR-24): only in the drag tool. The finger path is sampled and the
   // domain code decides which pieces it covers, also across street changes.
   let drag: { at: { x: number; y: number }; last: { x: number; y: number }; path: [number, number][] } | undefined;
   let previewAt = 0;
+  let previewTimer: ReturnType<typeof setTimeout> | undefined;
+  const PREVIEW_MS = 120;
   /** A street is hit within this many screen px of the finger. */
   const REACH_PX = 24;
   /** The finger path is sampled at least this often (screen px), so no piece under it is skipped. */
@@ -273,9 +289,8 @@
   function dragStart(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
     drag = undefined;
     if ("touches" in event.originalEvent && event.originalEvent.touches.length > 1) return endDrag(); // two fingers: pan and zoom
-    if (tool === "off") return;
-    void showCandidate(event);
-    if (tool !== "drag" || closed) return;
+    if (tool === "off" || closed) return;
+    if (tool === "tap") return holdStart(event.point);
     // A drag that starts on a street marks along the finger; one that starts beside it pans the map.
     if (!pick(event.point)) return;
     map?.dragPan.disable();
@@ -305,6 +320,10 @@
   }
 
   function dragMove(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    if (touchAt && Math.hypot(event.point.x - touchAt.x, event.point.y - touchAt.y) > MOVE_PX) {
+      touchAt = undefined;
+      clearCandidate(); // it is a pan, not a tap: nothing stays highlighted
+    }
     if (!drag || !map) return;
     if ("touches" in event.originalEvent && event.originalEvent.touches.length > 1) return endDrag();
     // Fill in the points between two fast events, so a quick finger leaves no gaps.
@@ -316,15 +335,25 @@
       drag.path.push([at.lng, at.lat]);
     }
     drag.last = event.point;
-    const now = performance.now();
-    if (now - previewAt > 120 && Math.hypot(event.point.x - drag.at.x, event.point.y - drag.at.y) >= 6) {
-      previewAt = now;
-      void showPreview(drag);
+    if (Math.hypot(event.point.x - drag.at.x, event.point.y - drag.at.y) < 6) return;
+    // The preview is throttled, but the last position always gets one, so the yellow is what will be marked.
+    const started = drag;
+    const wait = PREVIEW_MS - (performance.now() - previewAt);
+    clearTimeout(previewTimer);
+    if (wait <= 0) {
+      previewAt = performance.now();
+      void showPreview(started);
+    } else {
+      previewTimer = setTimeout(() => {
+        previewAt = performance.now();
+        if (drag === started) void showPreview(started);
+      }, wait);
     }
   }
 
   function endDrag() {
     drag = undefined;
+    clearTimeout(previewTimer);
     if (preview.size > 0) {
       preview = new Set();
       paint();
@@ -333,6 +362,7 @@
   }
 
   async function dragStop(event: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) {
+    touchAt = undefined;
     const started = drag;
     endDrag();
     if (!started || !map) return;
@@ -342,8 +372,8 @@
     const targets = await pathTargets(started);
     const ways = new Set(targets.map((t) => t.way));
     const names = [...ways].map((w) => streetNames[w]).filter(Boolean);
-    const label = ways.size > 1 ? `${ways.size} Strassen (Bereich)` : `${names[0] ?? "Strasse"} (Bereich)`;
-    await chosen(targets, label, Math.max(1, ways.size));
+    const label = ways.size > 1 ? `${ways.size} Strassen (Abschnitte)` : `${names[0] ?? "Strasse"} (Abschnitte)`;
+    await chosen(targets, label);
   }
 
   onMount(() => {
@@ -400,9 +430,6 @@
     };
   });
 
-  $effect(() => {
-    if (!multi && selection.length > 0) clearSelection();
-  });
   // Switching the tool off drops a pending question and a highlighted street.
   $effect(() => {
     if (tool === "off") {
@@ -410,24 +437,11 @@
       clearCandidate();
     }
   });
-  $effect(() => {
-    selected = streetCount;
-  });
   // Only a closing drops the question. The page reloads the collection every 5 s and hands `closed`
   // down again each time, so this effect re-runs on every reload: it must not clear the question
   // while the collection stays open (it would vanish under the finger).
   $effect(() => {
     if (closed) ask = undefined;
-  });
-
-  // Toasts sit above the selection bar: its height (plus the gap) is published as a CSS variable.
-  let barHeight = $state(0);
-  $effect(() => {
-    const root = document.querySelector<HTMLElement>(".pa");
-    if (!root) return;
-    if (selection.length > 0 && barHeight > 0) root.style.setProperty("--selection-h", `${barHeight + 8}px`);
-    else root.style.removeProperty("--selection-h");
-    return () => root.style.removeProperty("--selection-h");
   });
 </script>
 
@@ -437,33 +451,23 @@
     <p class="muted">Die Sammlung ist geschlossen. Du kannst nichts mehr markieren.</p>
   {:else}
     <div class="segment" role="radiogroup" aria-label="So markierst du">
-      <label class="touch seg" class:on={tool === "off"}>
-        <input type="radio" name="tool" value="off" bind:group={tool} data-testid="tool-off" />
-        <span>Aus</span>
-      </label>
-      <label class="touch seg" class:on={tool === "tap"}>
-        <input type="radio" name="tool" value="tap" bind:group={tool} data-testid="tool-tap" />
-        <span>Antippen</span>
-      </label>
-      <label class="touch seg" class:on={tool === "drag"}>
-        <input type="radio" name="tool" value="drag" bind:group={tool} data-testid="tool-drag" />
-        <span>Ziehen</span>
-      </label>
+      {#each TOOLS as t (t.id)}
+        <label class="touch seg" class:on={tool === t.id}>
+          <input type="radio" name="tool" value={t.id} bind:group={tool} data-testid="tool-{t.id}" />
+          <ToolIcon id={t.id} size={26} />
+          <span>{t.label}</span>
+        </label>
+      {/each}
     </div>
     <p class="muted hint">
       {#if tool === "off"}
-        Jetzt verschiebst du nur die Karte: Wähle Antippen oder Ziehen, wenn du Strassen markieren willst.
+        Jetzt verschiebst du nur die Karte: Wähle «Ganze Strasse» oder «Abschnitte», wenn du markieren willst.
       {:else if tool === "tap"}
-        Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren; die Karte verschiebst du mit dem Finger.
+        Tippe eine Strasse an: Die ganze Strasse in diesem Gebiet wird als gesammelt markiert. Die Karte verschiebst du mit dem Finger.
       {:else}
-        Ziehe mit einem Finger über die Strassen, die du markieren willst, auch um Ecken. Die Karte verschiebst du mit zwei Fingern oder mit einem Zug, der neben einer Strasse beginnt.
+        Ziehe mit einem Finger über die Stücke, die du markieren willst, auch um Ecken. Die Karte verschiebst du mit zwei Fingern oder mit einem Zug, der neben einer Strasse beginnt.
       {/if}
     </p>
-    <label class="touch choice">
-      <input type="checkbox" bind:checked={multi} data-testid="multi-toggle" />
-      <span class="switch"></span>
-      <span>Mehrere Strassen auswählen</span>
-    </label>
     <label class="touch choice">
       <input type="checkbox" bind:checked={both} data-testid="both-halves-toggle" />
       <span class="switch"></span>
@@ -474,19 +478,6 @@
 
 {#if candidate && !closed}
   <p class="candidate" data-testid="street-chip" role="status" use:portal>{candidate}</p>
-{/if}
-
-<!-- Outside the sheet: its content is inert while the sheet is closed, and the bar must work then (US 27).
-     An empty selection shows no bar (the page shows a hint instead): after a confirm the toast with its
-     "Rückgängig" is not covered. -->
-{#if multi && !closed && selection.length > 0}
-  <div class="selection" use:portal data-testid="selection" data-count={streetCount} role="status" bind:clientHeight={barHeight}>
-    <span class="count" data-testid="selection-count">
-      {streetCount === 1 ? "1 Strasse" : `${streetCount} Strassen`}
-    </span>
-    <button type="button" class="primary" onclick={confirmSelection} data-testid="selection-confirm">Bestätigen</button>
-    <button type="button" onclick={clearSelection} data-testid="selection-clear">Verwerfen</button>
-  </div>
 {/if}
 
 {#if ask && !closed}
@@ -520,11 +511,15 @@
   .seg {
     position: relative;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: 52px;
+    gap: 2px;
+    min-height: 64px;
+    padding: 4px 2px;
+    text-align: center;
     font-weight: 700;
-    font-size: 1.0625rem;
+    font-size: 0.9375rem;
     color: #08437f;
     background: #fff;
   }
@@ -547,29 +542,6 @@
   .hint {
     font-size: 0.9375rem;
     padding: 2px 2px 6px;
-  }
-  .selection {
-    position: fixed;
-    z-index: 31;
-    left: 8px;
-    right: 64px;
-    bottom: calc(var(--dock-h) + var(--lift) + 10px + var(--attr-clear));
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px;
-    border-radius: 16px;
-    background: #fff;
-    border: 3px solid #ff9800;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-  }
-  @media (min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
-    .selection {
-      left: calc(var(--zone-w) + 8px + env(safe-area-inset-left, 0px));
-      right: auto;
-      width: min(28rem, calc(100vw - var(--zone-w) - 88px));
-      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    }
   }
   .candidate {
     position: fixed;
@@ -638,10 +610,5 @@
       width: min(28rem, calc(100vw - var(--zone-w) - 88px));
       bottom: calc(16px + env(safe-area-inset-bottom, 0px));
     }
-  }
-  .count {
-    flex: 1;
-    font-weight: 700;
-    padding-left: 6px;
   }
 </style>

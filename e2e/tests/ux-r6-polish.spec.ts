@@ -66,42 +66,32 @@ const boxOf = async (page: Page, selector: string) => (await page.locator(select
 const overlaps = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
-/** Switches to the Markieren tab with the several-streets option on and the sheet closed. */
-async function multiWithClosedSheet(page: Page) {
+/** Switches to the Markieren tab with "Ganze Strasse" on and the sheet closed. */
+async function toolWithClosedSheet(page: Page) {
   await openTab(page, "tools");
   await page.getByTestId("tool-tap").check();
-  await page.getByTestId("multi-toggle").check();
   await page.getByTestId("tab-tools").tap();
   await expect(page.getByTestId("sheet")).toHaveAttribute("data-snap", "peek");
   await sheetSettled(page);
 }
 
 for (const open of [false, true]) {
-  test(`after a multi-select confirm the toast and its Rückgängig are reachable (sheet ${open ? "open" : "peeked"})`, async ({ request, browser }) => {
+  test(`after a marking the toast and its Rückgängig are reachable (sheet ${open ? "open" : "peeked"})`, async ({ request, browser }) => {
     const c = await collection(request, open ? "2027-09-02" : "2027-09-01");
     const page = await join(browser, c.join_path);
     const center = await centerOf(request, page, c.token);
-    await multiWithClosedSheet(page);
-
-    // With nothing selected there is no bar, only a hint at the top.
-    await expect(page.getByTestId("selection")).toHaveCount(0);
-    await expect(page.getByTestId("multi-hint")).toBeVisible();
+    await toolWithClosedSheet(page);
 
     const haupt = screenOf(page, center, 8.0, 47.0008);
-    const mittel = screenOf(page, center, 8.0007905, 47.00012);
     await page.touchscreen.tap(haupt.x, haupt.y);
-    await page.touchscreen.tap(mittel.x, mittel.y);
-    await expect(page.getByTestId("selection")).toHaveAttribute("data-count", "2");
     if (open) {
       await page.getByTestId("tab-tools").tap();
       await expect(page.getByTestId("sheet")).not.toHaveAttribute("data-snap", "peek");
       await sheetSettled(page);
     }
-    await page.getByTestId("selection-confirm").tap();
-    await expect(page.getByTestId("mark-feedback")).toContainText("2 Strassen markiert");
+    await expect(page.getByTestId("mark-feedback")).toContainText("Hauptstrasse markiert");
     await expect.poll(() => collected(page), { timeout: 10_000 }).toBeGreaterThan(50);
-    await expect(page.getByTestId("selection")).toHaveCount(0);
-    await shot(page, `multi-confirmed-${open ? "open" : "peeked"}`);
+    await shot(page, `marked-${open ? "open" : "peeked"}`);
 
     // The toast is not covered by anything: a real touch on its button undoes the marking.
     const toast = await page.getByTestId("toast").boundingBox();
@@ -117,7 +107,7 @@ for (const open of [false, true]) {
   });
 }
 
-test("toasts never cover the attribution button and 'Du fährst jetzt' goes away by itself", async ({ request, browser }) => {
+test("'Du fährst jetzt' goes away by itself and toasts cover no control", async ({ request, browser }) => {
   const c = await collection(request, "2027-09-03");
   const page = await join(browser, c.join_path);
   await newVehicle(page);
@@ -127,13 +117,10 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
   await expect(toast).toContainText("Du fährst jetzt");
   await sheetSettled(page);
   const started = Date.now();
-  const attribution = ".maplibregl-ctrl-attrib";
-  await expect(page.locator(attribution)).toBeVisible();
-  expect(overlaps((await toast.boundingBox())!, await boxOf(page, attribution)), "claim toast over the (i) button").toBe(false);
+  // The map has no (i) attribution button any more: the attribution is in the menu.
+  await expect(page.locator(".maplibregl-ctrl-attrib")).toHaveCount(0);
   await shot(page, "toast-claimed");
-  // Changing the tab does not move the toast onto the button either.
   await page.getByTestId("tab-tools").tap();
-  if (await toast.count()) expect(overlaps((await toast.boundingBox())!, await boxOf(page, attribution))).toBe(false);
   await expect(toast).toHaveCount(0, { timeout: 6_000 });
   expect(Date.now() - started, "lifetime of the toast in ms").toBeLessThanOrEqual(5_500);
 
@@ -147,11 +134,9 @@ test("toasts never cover the attribution button and 'Du fährst jetzt' goes away
   const haupt = screenOf(page, center, 8.0, 47.0008);
   await page.touchscreen.tap(haupt.x, haupt.y);
   await expect(toast).toContainText("markiert");
-  expect(overlaps((await toast.boundingBox())!, await boxOf(page, attribution)), "marking toast over the (i) button").toBe(false);
   const far = screenOf(page, center, 7.9993, 47.0008);
   await page.touchscreen.tap(far.x, far.y);
   await expect(page.getByTestId("no-street")).toBeVisible();
-  expect(overlaps((await toast.boundingBox())!, await boxOf(page, attribution)), "no-street toast over the (i) button").toBe(false);
 });
 
 test("a tap between two streets asks which one was meant; a clear tap marks at once", async ({ request, browser }) => {
@@ -256,7 +241,7 @@ test("copy: the Start hint no longer contradicts tap marking, one tap hint every
   await expect(page.getByTestId("run-status")).not.toContainText("nichts markiert");
   await openTab(page, "tools");
   await page.getByTestId("tool-tap").check();
-  await expect(page.getByTestId("marking")).toContainText("Tippe eine Strasse an, um den Abschnitt als gesammelt zu markieren");
+  await expect(page.getByTestId("marking")).toContainText("Tippe eine Strasse an: Die ganze Strasse in diesem Gebiet wird als gesammelt markiert");
 });
 
 test("iOS details: no selection or callout on the chrome, no tap flash, join page fits the screen", async ({ request, browser }) => {

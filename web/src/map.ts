@@ -419,3 +419,18 @@ export function streetLabelLayer(): LayerSpecification {
     paint: { "text-color": "#14202b", "text-halo-color": "#ffffff", "text-halo-width": 2 },
   } as LayerSpecification;
 }
+
+/**
+ * The part of the map the participant actually sees: below the top bar and above the sheet on a
+ * phone, right of the sheet column on wide screens. Centring on the own vehicle uses it as the map
+ * padding, so the vehicle lands in the middle of what is visible, not of the whole screen.
+ */
+export function visibleMapPadding(): { top: number; bottom: number; left: number; right: number } {
+  const hud = document.querySelector('[data-testid="hud"]')?.getBoundingClientRect();
+  const sheet = document.querySelector('[data-testid="sheet"]')?.getBoundingClientRect();
+  const wide = window.matchMedia("(min-width: 700px), (orientation: landscape) and (min-width: 560px) and (max-height: 500px)").matches;
+  const top = Math.round(hud?.bottom ?? 0);
+  if (!sheet) return { top, bottom: 0, left: 0, right: 0 };
+  if (wide) return { top, bottom: 0, left: Math.round(sheet.right), right: 0 };
+  return { top, bottom: Math.max(0, Math.round(window.innerHeight - sheet.top)), left: 0, right: 0 };
+}

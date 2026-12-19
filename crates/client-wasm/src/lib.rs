@@ -76,6 +76,17 @@ pub fn tap_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError>
     domain::tap::tap_targets_json(pieces_json, tap_json).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The pieces a tap marks for "Ganze Strasse" (see `domain::tap::street_targets`): `pieces_json` as for
+/// `tap_targets` plus `street` per piece, `tap_json` is `{"way", "index", "side"?}`; returns the targets as JSON.
+///
+/// # Errors
+/// If an argument is not valid JSON of the expected shape.
+#[wasm_bindgen]
+pub fn street_targets(pieces_json: &str, tap_json: &str) -> Result<String, JsError> {
+    domain::tap::street_targets_json(pieces_json, tap_json)
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// Which street a tap means (see `domain::tap::choose_tap`): candidates as JSON `[{way, index, distance}]`;
 /// returns `{"kind":"none"|"pick"|"ask", ...}` as JSON.
 ///

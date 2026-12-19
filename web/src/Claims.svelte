@@ -1,6 +1,6 @@
 <script lang="ts">
   // Areas (PRD FR-14, FR-15, FR-18, FR-19): every area with its progress, the vehicles that
-  // claimed it, "Gebiet übernehmen" (informational, never blocks marking) and, one tap further,
+  // claimed it, "Gebiet beitreten" (informational, never blocks marking) and, one tap further,
   // "Gebiet als gesammelt markieren". One list instead of three. Claims come from the
   // operation log (ADR 0003), progress from the server.
   import { onMount } from "svelte";
@@ -9,6 +9,8 @@
   import MarkArea from "./MarkArea.svelte";
   import ProgressBar from "./ProgressBar.svelte";
   import VehicleIcon from "./VehicleIcon.svelte";
+  import AreaIcon from "./AreaIcon.svelte";
+  import { areaColor } from "./map";
 
   type Measure = { controlled_m: number; collected_m: number; open_m: number; total_m: number };
 
@@ -66,13 +68,13 @@
   {:else if !closed && !myVehicle}
     <div class="next">
       <p class="step">Schritt 3 von 3</p>
-      <p class="lead">Tritt zuerst einem Fahrzeug bei, dann kannst du ein Gebiet übernehmen.</p>
+      <p class="lead">Tritt zuerst einem Fahrzeug bei, dann kannst du ein Gebiet beitreten.</p>
       <button type="button" class="primary" onclick={() => onGoVehicle?.()}>Zum Fahrzeug</button>
     </div>
   {:else if !closed && myClaim === undefined}
     <div class="next" data-testid="next-step-claim">
       <p class="step">Schritt 3 von 3</p>
-      <p class="lead">Welches Gebiet fährst du? Tippe auf «Gebiet übernehmen». Das ist nur eine Info für die anderen.</p>
+      <p class="lead">Welches Gebiet fährst du? Tippe auf «Gebiet beitreten». Das ist nur eine Info für die anderen.</p>
     </div>
   {/if}
 
@@ -82,6 +84,7 @@
       <li data-testid="area-progress" data-area={area.name}>
         <div class="area" data-testid="claim-area" class:mine={myClaim === area.id}>
           <div class="head">
+            <AreaIcon color={areaColor(areas.indexOf(area))} size={22} />
             <strong class="name">{area.name}</strong>
             {#if myClaim === area.id}<span class="badge">Dein Gebiet</span>{/if}
           </div>
@@ -94,7 +97,7 @@
           {#if !closed}
             <div class="actions">
               {#if myVehicle && myClaim !== area.id}
-                <button type="button" class:primary={myClaim === undefined} data-testid="claim-button" onclick={() => claim(area.id)}>Gebiet übernehmen</button>
+                <button type="button" class:primary={myClaim === undefined} data-testid="claim-button" onclick={() => claim(area.id)}>Gebiet beitreten</button>
               {/if}
               <button
                 type="button"

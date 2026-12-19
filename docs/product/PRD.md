@@ -88,7 +88,7 @@ A "collection lead" role is possible later (see 11) but is not part of the MVP. 
 24. As a driver, I want streets I drive between Start and Stop to be marked as collected automatically, so that I do not have to operate the phone while driving.
 25. As a participant in a vehicle, I want to tap a street to mark the whole street section as collected, so that vehicles without GPS contribute to the same progress.
 26. As a participant, I want to drag my finger along a street to mark only part of it, so that partly collected streets are recorded correctly.
-27. As a participant, I want to select several streets in a row and confirm them as one action, so that I can record a whole drive at once.
+27. As a participant, I want to mark a whole drive with a few drags along the streets (each drag is one action, also across several streets), so that I can record it at once.
 28. As a participant, I want to mark a whole area as collected and be warned how much of it is still open, so that traditionally collected areas are recorded without mistakes.
 29. As a participant, I want to see on the map which pieces are open, collected, controlled or excluded, so that I know where to go.
 30. As a participant, I want each border-street half to be recordable separately or both together, so that area boundaries along streets are handled correctly.
@@ -223,7 +223,7 @@ Each requirement has an ID and acceptance criteria (AC). MVP requirements are ma
 
 **FR-23 Border streets.** When a vehicle drives over a border piece, it marks the half belonging to its claimed area; if it has no claim or claims a third area, both halves are marked. Manually, each half or both can be ticked.
 
-**FR-24 Manual marking.** Tapping a street marks the whole street section in the current area; dragging along streets marks a range (the pieces under the finger path, also across street changes); several streets can be selected in a row and confirmed as one action.
+**FR-24 Manual marking.** With the tool "Ganze Strasse" a tap marks the whole street in the current area; with "Abschnitte" a drag along streets marks the pieces under the finger path, also across street changes (one action). With "Aus" (default) nothing is marked.
 - AC: Given a tap on a street section, then all its open pieces become Collected, shown immediately for everyone.
 
 **FR-25 Mark area as collected.** A participant can mark a whole area as collected: all remaining open, relevant pieces become Collected. A confirmation dialog shows how much of the area is still open.

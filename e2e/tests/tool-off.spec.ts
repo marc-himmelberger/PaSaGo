@@ -57,7 +57,7 @@ test("the tool is Aus by default: a tap marks nothing; Antippen and Ziehen mark 
   await chooseTool(page, "tap");
   await page.mouse.click(on.x, on.y);
   await expect(page.getByTestId("mark-feedback")).toContainText("Hauptstrasse markiert");
-  expect(await collected(page)).toBeGreaterThan(0);
+  await expect.poll(() => collected(page)).toBeGreaterThan(0);
 
   // Ziehen: a drag along Kurzgasse marks it as a range; a drag on Aus would only pan.
   await chooseTool(page, "drag");
@@ -68,8 +68,8 @@ test("the tool is Aus by default: a tap marks nothing; Antippen and Ziehen mark 
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("mark-feedback")).toContainText("(Bereich) markiert");
-  expect(await collected(page)).toBeGreaterThan(before);
+  await expect(page.getByTestId("mark-feedback")).toContainText("(Abschnitte) markiert");
+  await expect.poll(() => collected(page)).toBeGreaterThan(before);
 
   // Back to Aus: the same drag pans the map and marks nothing.
   await chooseTool(page, "off");

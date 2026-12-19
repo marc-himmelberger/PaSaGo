@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import type maplibregl from "maplibre-gl";
   import { maplibre } from "./maplibre";
+  import { visibleMapPadding } from "./map";
   import type { VehicleIconId } from "./oplog";
   import { iconSvg } from "./vehicleIcons";
   import { createPositionSource, type Fix, type PositionSource } from "./positionSource";
@@ -26,6 +27,7 @@
     ownVehicleId,
     closed = false,
     follow = false,
+    layoutKey = "",
   }: {
     token: string;
     session: () => string;
@@ -42,6 +44,8 @@
     closed?: boolean;
     /** The map follows the own vehicle's position (paused by a manual pan, see Join.svelte). */
     follow?: boolean;
+    /** Changes whenever the sheet moves: a followed vehicle is centred again in the new visible part. */
+    layoutKey?: string;
   } = $props();
 
   const POLL_MS = 3000;
@@ -58,6 +62,9 @@
   // Demo only (FR-43): the true position of the simulated own vehicle, set by demo/gpsDots.
   let trueAt = $state<[number, number] | undefined>();
   let trueHeading = $state<number | undefined>();
+  // Where the simulated vehicle stood when sharing stopped: the marker stays there (the last noisy fix on the server would move it).
+  let heldAt = $state<[number, number] | undefined>();
+  let heldHeading = $state<number | undefined>();
   const markers = new Map<string, { marker: maplibregl.Marker; element: HTMLElement }>();
   let positionSource: PositionSource | undefined;
   let lastFix: Fix | undefined;
@@ -106,6 +113,8 @@
 
   function start() {
     message = "";
+    heldAt = undefined;
+    heldHeading = undefined;
     positionSource = source();
     sharing = true;
     if (__PASAGO_DEMO__ && map) {
@@ -154,6 +163,8 @@
     clearInterval(sendTimer);
     stopDots?.();
     stopDots = undefined;
+    heldAt = trueAt ?? heldAt;
+    heldHeading = trueHeading ?? heldHeading;
     trueAt = undefined;
     trueHeading = undefined;
     lastFix = undefined;
@@ -195,10 +206,12 @@
       }
       const own = v.vehicle_id === ownVehicleId;
       // Demo: the own marker follows the true simulated position; the noisy fixes are the blue dots.
-      const at: [number, number] = own && trueAt ? trueAt : [v.position.lon, v.position.lat];
+      const at: [number, number] = own && (trueAt ?? heldAt) ? (trueAt ?? heldAt)! : [v.position.lon, v.position.lat];
       entry.marker.setLngLat(at);
       if (follow && own && !v.position.outdated) {
-        map.easeTo({ center: at, duration: 500, essential: true });
+        // Centre in the visible part of the map (between top bar and sheet), not of the whole screen.
+        void layoutKey;
+        map.easeTo({ center: at, padding: visibleMapPadding(), duration: 500, essential: true });
       }
       const el = entry.element;
       el.dataset.outdated = String(v.position.outdated);
@@ -208,11 +221,12 @@
       // Demo only (FR-43): the own simulated vehicle is a navigation arrow turned to its heading.
       if (__PASAGO_DEMO__) {
         const anchor = el.querySelector(".anchor")!;
-        if (own && trueAt && trueHeading !== undefined) {
+        const shownHeading = trueAt ? trueHeading : heldHeading;
+        if (own && (trueAt ?? heldAt) && shownHeading !== undefined) {
           if (!anchor.firstChild) anchor.innerHTML = ARROW_SVG;
           el.dataset.arrow = "true";
-          el.dataset.heading = trueHeading.toFixed(1);
-          (anchor.firstChild as SVGElement).style.transform = `rotate(${trueHeading}deg)`;
+          el.dataset.heading = shownHeading.toFixed(1);
+          (anchor.firstChild as SVGElement).style.transform = `rotate(${shownHeading}deg)`;
         } else {
           delete el.dataset.arrow;
           delete el.dataset.heading;
@@ -411,6 +425,13 @@
   :global(.vehicle-marker[data-outdated="true"] .anchor) {
     background: #8a949d;
     box-shadow: 0 0 0 1px #4a5560;
+  }
+  /* The navigation arrow turns grey with the team name once the position is outdated. */
+  :global(.vehicle-marker[data-outdated="true"] .anchor svg path:last-child) {
+    fill: #8a949d;
+  }
+  :global(.vehicle-marker[data-outdated="true"] .anchor svg path:first-child) {
+    stroke: #4a5560;
   }
   :global(.vehicle-marker[data-outdated="true"] .pin) {
     filter: grayscale(1);
