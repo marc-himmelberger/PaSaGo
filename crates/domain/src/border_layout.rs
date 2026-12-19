@@ -95,6 +95,22 @@ fn principal_angle(points: &[(f64, f64)]) -> Option<f64> {
 /// `None` if a street is missing, they do not meet within 150 m, or they run (nearly) parallel.
 #[must_use]
 pub fn border_layout(pieces: &[PieceGeometry], streets: [&str; 2]) -> Option<BorderLayout> {
+    border_layout_with_hints(pieces, streets, &[])
+}
+
+/// A border line given by hand for a side where no named street runs: points from the
+/// roundabout outwards, each with whether it is a point on a street (snapped) or free. The
+/// snapped points are joined along the streets; the free points, which must come last, are
+/// followed in a straight line. A hint that does not fit the data is ignored.
+pub type BorderHint = Vec<(Coord, bool)>;
+
+/// [`border_layout`] with hand-drawn border lines for the sides without a named street.
+#[must_use]
+pub fn border_layout_with_hints(
+    pieces: &[PieceGeometry],
+    streets: [&str; 2],
+    hints: &[BorderHint],
+) -> Option<BorderLayout> {
     // First with the borders carried on along continuing streets; if those make polygons that
     // wind back over themselves, with the named streets alone.
     // All rays may take a street, then one ray at a time, then only the carried-on named streets.
@@ -107,11 +123,11 @@ pub fn border_layout(pieces: &[PieceGeometry], streets: [&str; 2]) -> Option<Bor
         (true, 0),
     ];
     for (carry, rays) in tries {
-        if let (layout, true) = layout_with(pieces, streets, carry, rays)? {
+        if let (layout, true) = layout_with(pieces, streets, carry, rays, hints)? {
             return Some(layout);
         }
     }
-    layout_with(pieces, streets, false, 0).map(|(layout, _)| layout)
+    layout_with(pieces, streets, false, 0, hints).map(|(layout, _)| layout)
 }
 
 /// The layout; `true` if its polygons follow the arms (else they are straight rays).
@@ -120,6 +136,7 @@ fn layout_with(
     streets: [&str; 2],
     carry: bool,
     virtual_rays: u8,
+    hints: &[BorderHint],
 ) -> Option<(BorderLayout, bool)> {
     let a: Vec<Coord> = vertices(pieces, streets[0]).collect();
     let b: Vec<Coord> = vertices(pieces, streets[1]).collect();
@@ -230,6 +247,45 @@ fn layout_with(
     }
     // A ray without a named street (the street is not there on that side): the border runs along
     // the street that leaves the roundabout in that direction, so it does not cut across streets.
+    let graph = (!hints.is_empty()).then(|| {
+        crate::border_route::StreetGraph::new(
+            &pieces
+                .iter()
+                .map(|p| p.geometry.to_vec())
+                .collect::<Vec<_>>(),
+        )
+    });
+    for hint in hints {
+        let Some(graph) = &graph else { break };
+        let Some(arm) = arm_from_hint(graph, &plane, hint) else {
+            continue;
+        };
+        // It takes the side that has no arm yet and lies closest to its direction.
+        let end = arm.line.last().copied().unwrap_or((0.0, 0.0));
+        let heading = end.1.atan2(end.0);
+        let free = rays
+            .iter()
+            .filter(|r| {
+                !arms
+                    .iter()
+                    .any(|a| a.street == r.street && (a.side - r.side).abs() < 0.5)
+            })
+            .map(|r| {
+                let turn = (r.angle - heading + std::f64::consts::PI).rem_euclid(tau)
+                    - std::f64::consts::PI;
+                (turn.abs(), r)
+            })
+            .min_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((turn, r)) = free
+            && turn <= HINT_TURN_DEG.to_radians()
+        {
+            arms.push(Arm {
+                street: r.street,
+                side: r.side,
+                ..arm
+            });
+        }
+    }
     for (ray_index, r) in rays.iter().enumerate() {
         let has = arms
             .iter()
@@ -274,9 +330,24 @@ fn layout_with(
         (0..4)
             .map(|i| {
                 let j = (i + 1) % 4;
+                // Two arms that run together from the roundabout (a street used by both) enclose
+                // nothing there: the ring starts where they part.
+                let shared = match (with_arms, arm_of_ray[i], arm_of_ray[j]) {
+                    (true, Some(x), Some(y)) => x
+                        .line
+                        .iter()
+                        .zip(&y.line)
+                        .take_while(|(p, q)| d(**p, **q) < 0.5)
+                        .count()
+                        .saturating_sub(1),
+                    _ => 0,
+                };
                 let mut ring: Vec<(f64, f64)> = vec![(0.0, 0.0)];
                 if let (true, Some(a)) = (with_arms, arm_of_ray[i]) {
-                    ring.extend(&a.line);
+                    ring.extend(&a.line[shared..]);
+                    if shared > 0 {
+                        ring.remove(0);
+                    }
                 }
                 ring.push(ends[i]);
                 // Round the far side on a circle just outside every street (the chord between the
@@ -297,7 +368,7 @@ fn layout_with(
                 ring.push(far(ends[j]));
                 ring.push(ends[j]);
                 if let (true, Some(a)) = (with_arms, arm_of_ray[j]) {
-                    ring.extend(a.line.iter().rev());
+                    ring.extend(a.line[shared..].iter().rev());
                 }
                 ring.dedup();
                 ring.into_iter().map(|p| plane.to_coord(p)).collect()
@@ -393,6 +464,8 @@ const CONTINUE_TURN_DEG: f64 = 35.0;
 const CONTINUE_MAX_M: f64 = 700.0;
 /// A ray without a named street takes a street that leaves the roundabout this close to its direction.
 const SEED_TURN_DEG: f64 = 40.0;
+/// A hand-drawn border line takes the side it points to within this many degrees.
+const HINT_TURN_DEG: f64 = 60.0;
 /// Past the end of an arm the border runs on this far (metres) in a straight line, to the edge.
 const EDGE_MARGIN_M: f64 = 120.0;
 /// The free points round the far side of an area are this far apart (radians).
@@ -534,6 +607,41 @@ fn continue_arm(
             .map(|w| d(w[0], w[1]))
             .sum::<f64>();
     }
+}
+
+/// The arm of a hand-drawn border line: along the streets between its snapped points, then
+/// straight over its free points. `None` if the points are not on connected streets.
+fn arm_from_hint(
+    graph: &crate::border_route::StreetGraph,
+    plane: &Plane,
+    hint: &BorderHint,
+) -> Option<Arm> {
+    let start = graph.snap(plane.center, SEED_RADIUS_M);
+    let start = start?;
+    let mut at = Coord {
+        lon: start.lon,
+        lat: start.lat,
+    };
+    let mut line = vec![plane.to_xy(at)];
+    let mut pieces = Vec::new();
+    for &(point, snapped) in hint {
+        if snapped {
+            let r = graph.route(at, point);
+            let (coords, route) = r?;
+            line.extend(coords.iter().skip(1).map(|&c| plane.to_xy(c)));
+            pieces.extend(route.iter().map(|r| (r.piece, !r.reversed)));
+            at = point;
+        } else {
+            line.push(plane.to_xy(point));
+        }
+    }
+    line.dedup();
+    (line.len() > 1).then_some(Arm {
+        street: 0,
+        side: 1.0,
+        pieces,
+        line,
+    })
 }
 
 /// The arm along a ray from a street of any name that leaves the roundabout within

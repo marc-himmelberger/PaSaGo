@@ -390,6 +390,16 @@ pub const BORDER_STREETS: [&str; 2] = ["Mellingerstrasse", "Bremgartenstrasse"];
 /// does not have is skipped, so other municipalities are not affected.
 pub const EXCLUDED_WAYS: [i64; 3] = [891_679_873, 891_679_874, 103_512_288];
 
+/// Where the border between Südost and Nordost runs in the Niederrohrdorf demo: no named street
+/// carries it, so it was drawn by hand: along the streets to the junction at the east end of the
+/// village (two points on streets), then a free point at the village edge. Points that are not
+/// on the street data of a municipality are ignored, so other municipalities are not affected.
+const EAST_BORDER: [(f64, f64, bool); 3] = [
+    (8.307_750_146_978_414, 47.423_701_123_123_56, true),
+    (8.309_522_9, 47.424_635_3, true),
+    (8.311_043_172_147_578, 47.424_775_321_465_44, false),
+];
+
 /// How the areas of a demo collection were made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LayoutKind {
@@ -541,7 +551,7 @@ fn add_border_areas(
     layout: &crate::store::AreaLayout,
     border: [&str; 2],
 ) -> Result<Option<DemoAreas>, crate::store::StoreError> {
-    use domain::border_layout::{PieceGeometry, border_layout};
+    use domain::border_layout::{PieceGeometry, border_layout_with_hints};
     let pieces = store.pieces(layout.version_id)?;
     let geometry: Vec<_> = pieces
         .iter()
@@ -550,7 +560,11 @@ fn add_border_areas(
             geometry: &p.geometry,
         })
         .collect();
-    let Some(found) = border_layout(&geometry, border) else {
+    let hint: domain::border_layout::BorderHint = EAST_BORDER
+        .iter()
+        .map(|&(lon, lat, snapped)| (Coord { lon, lat }, snapped))
+        .collect();
+    let Some(found) = border_layout_with_hints(&geometry, border, &[hint]) else {
         return Ok(None);
     };
     // The areas are drawn like the admin draws them (ADR 0006): points on the border streets are
