@@ -11,7 +11,9 @@
     "check": "pnpm build:wasm:demo && svelte-check"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^2.0.5",
     "maplibre-gl": "^5.0.0",
+    "pbf": "^4.0.2",
     "pmtiles": "^4.5.0",
     "uqr": "^0.1.3"
   },

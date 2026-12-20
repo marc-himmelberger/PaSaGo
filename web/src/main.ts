@@ -11,7 +11,9 @@ const target = document.getElementById("app")!;
 const join = location.hash.match(/^#join\/([0-9a-f]+)$/);
 // Each page is its own chunk: the join page does not load the admin code (or the QR encoder).
 if (join) void import("./Join.svelte").then(({ default: Join }) => mount(Join, { target, props: { token: join[1] } }));
-else if (__PASAGO_DEMO__ && /^#demo(\?|$)/.test(location.hash)) {
+else if (__PASAGO_DEMO__ && /^#demo\/show(\?|$)/.test(location.hash)) {
+  void import("./demo/Show.svelte").then(({ default: Show }) => mount(Show, { target }));
+} else if (__PASAGO_DEMO__ && /^#demo(\?|$)/.test(location.hash)) {
   void import("./demo/DemoStart.svelte").then(({ default: DemoStart }) => mount(DemoStart, { target }));
 } else if (/^#admin(\/|$)/.test(location.hash)) void import("./Admin.svelte").then(({ default: Admin }) => mount(Admin, { target }));
 else void import("./App.svelte").then(({ default: App }) => mount(App, { target }));

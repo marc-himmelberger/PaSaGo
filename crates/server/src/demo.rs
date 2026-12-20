@@ -386,9 +386,16 @@ pub const BORDER_STREETS: [&str; 2] = ["Mellingerstrasse", "Bremgartenstrasse"];
 
 /// OpenStreetMap ways of the Niederrohrdorf demo that are marked "not relevant" (excluded): the three
 /// small side streets that join the Holzrütistrasse from the south between its crossings with the
-/// Rennweg and the Bremgartenstrasse. A way that the data
+/// Rennweg and the Bremgartenstrasse, and the two ways of the Mellingerstrasse outside the village
+/// (the road from Stetten to Mellingen past Holzrüti). A way that the data
 /// does not have is skipped, so other municipalities are not affected.
-pub const EXCLUDED_WAYS: [i64; 3] = [891_679_873, 891_679_874, 103_512_288];
+pub const EXCLUDED_WAYS: [i64; 5] = [
+    891_679_873,
+    891_679_874,
+    103_512_288,
+    625_316_266,
+    625_316_267,
+];
 
 /// Where the border between Südost and Nordost runs in the Niederrohrdorf demo: no named street
 /// carries it, so it was drawn by hand: along the streets to the junction at the east end of the
@@ -605,13 +612,52 @@ fn add_border_areas(
     for id in &area_ids {
         whole.push(usize::try_from(store.area_piece_count(*id)?).unwrap_or(0));
     }
+    let point = collection_point_on(&pieces, COLLECTION_STREET, border[1], COLLECTION_OFFSET_M)
+        .unwrap_or(found.roundabout);
     Ok(Some(DemoAreas {
-        point: Some(found.roundabout),
+        point: Some(point),
         kind: LayoutKind::BorderStreets {
             whole,
             border: border_pieces,
         },
     }))
+}
+
+/// The street the collection point of the border-street demo lies on, and how far (metres) from
+/// the second border street it is.
+const COLLECTION_STREET: &str = "Esterlistrasse";
+const COLLECTION_OFFSET_M: f64 = 50.0;
+
+/// The vertex of `street` whose distance to the nearest vertex of `from_street` is closest to
+/// `offset_m`. `None` if one of the streets is missing in the data.
+fn collection_point_on(
+    pieces: &[crate::store::StoredPiece],
+    street: &str,
+    from_street: &str,
+    offset_m: f64,
+) -> Option<Coord> {
+    let vertices = |name: &str| -> Vec<Coord> {
+        pieces
+            .iter()
+            .filter(|p| p.street_name.as_deref() == Some(name))
+            .flat_map(|p| p.geometry.iter().copied())
+            .collect()
+    };
+    let (on, from) = (vertices(street), vertices(from_street));
+    let metres = |a: &Coord, b: &Coord| {
+        let dy = (a.lat - b.lat) * 111_320.0;
+        let dx = (a.lon - b.lon) * 111_320.0 * a.lat.to_radians().cos();
+        dx.hypot(dy)
+    };
+    let gap = |c: &Coord| {
+        from.iter()
+            .map(|f| metres(c, f))
+            .fold(f64::INFINITY, f64::min)
+    };
+    on.into_iter()
+        .map(|c| ((gap(&c) - offset_m).abs(), c))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, c)| c)
 }
 
 /// Every street that is not excluded belongs to an area: a piece no polygon reaches (a lone road

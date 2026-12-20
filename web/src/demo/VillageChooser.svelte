@@ -17,6 +17,7 @@
     starting,
     message,
     onstart,
+    onwatch,
   }: {
     municipalities: DemoMunicipality[];
     /** A demo collection is being made. */
@@ -24,6 +25,8 @@
     message: string;
     /** Start the demo on this municipality; `layout` null: the demo layout made from the data. */
     onstart: (municipality: number, layout: number | null) => void;
+    /** Watch a simulation on this municipality (Show Mode). */
+    onwatch: (municipality: number, layout: number | null) => void;
   } = $props();
 
   const PLAIN = "#e8590c";
@@ -203,7 +206,10 @@
         <div class="dock">
           {#if message}<p class="notice error" role="alert" data-testid="demo-message">{message}</p>{/if}
           <button type="button" class="btn primary big" data-testid="start-demo" disabled={starting} onclick={() => onstart(selected.id, choice)}>
-            {starting ? "Demo wird angelegt …" : "Demo starten"}
+            {starting ? "Demo wird angelegt …" : "Selber sammeln"}
+          </button>
+          <button type="button" class="btn big" data-testid="watch-demo" disabled={starting} onclick={() => onwatch(selected.id, choice)}>
+            Simulation anschauen
           </button>
         </div>
       {:else}

@@ -105,6 +105,13 @@ impl Run {
         }
     }
 
+    /// Stop and Start again in `mode`: what was driven before is forgotten.
+    pub fn restart(&mut self, mode: RunMode) {
+        self.mode = mode;
+        self.interpreter = TrackInterpreter::new();
+        self.reported.clear();
+    }
+
     /// The mode of this run.
     #[must_use]
     pub fn mode(&self) -> RunMode {

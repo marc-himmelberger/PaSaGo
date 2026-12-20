@@ -253,8 +253,12 @@ A collection with keyboard-steered simulated vehicles on the fictional demo muni
 _Avoid_: Test mode, simulation
 
 **Simulated Vehicle** (simuliertes Fahrzeug):
-A vehicle whose position source is the keyboard simulator instead of a real device. It reports positions through the position source interface like a real one. Only exists in demo mode.
+A vehicle whose position comes from the simulator instead of a real device: steered with the keyboard, reporting through the position source interface like a real one, or driving by itself in Show Mode. Only exists in demo mode.
 _Avoid_: Fake vehicle, bot, dummy
+
+**Show Mode** (Schaumodus):
+A demo-mode page on which Simulated Vehicles carry out a whole collection by themselves, in a loop, for watching. Started with "Simulation anschauen" (next to "Selber sammeln").
+_Avoid_: Screensaver, autoplay
 
 **Script interface** (Skript-Schnittstelle):
 `window.pasagoScript` in demo builds: lets automated tests drive a simulated vehicle (keys, jump, ticks instead of the clock) like the keyboard does. Everything else a user does is done on the normal page.

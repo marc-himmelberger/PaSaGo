@@ -43,6 +43,11 @@
     location.replace(`/?simulator=${seed}&noise=${noise}${at}#join/${token}`);
   }
 
+  function watch(municipality: number, layout: number | null) {
+    location.assign(`/#demo/show?municipality=${municipality}${layout ? `&layout=${layout}` : ""}`);
+    location.reload();
+  }
+
   onMount(async () => {
     document.documentElement.lang = "de-CH";
     const requested = Number(params.get("municipality")) || undefined;
@@ -60,7 +65,7 @@
 </script>
 
 {#if municipalities.length > 1}
-  <VillageChooser {municipalities} {starting} {message} onstart={(m, layout) => create(m, layout)} />
+  <VillageChooser {municipalities} {starting} {message} onstart={(m, layout) => create(m, layout)} onwatch={watch} />
 {:else}
   <main>
     <h1>Demo-Modus</h1>
