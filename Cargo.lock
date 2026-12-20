@@ -1133,6 +1133,7 @@ name = "simulator-wasm"
 version = "0.0.0"
 dependencies = [
  "domain",
+ "serde_json",
  "wasm-bindgen",
 ]
 

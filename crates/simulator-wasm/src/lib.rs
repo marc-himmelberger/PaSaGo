@@ -80,3 +80,56 @@ mod tests {
         assert!((fix[1] - 47.0009).abs() < 0.0001);
     }
 }
+
+/// Show Mode (see `domain::show`): the planner of the vehicles that carry out a collection by
+/// themselves.
+#[wasm_bindgen]
+pub struct ShowSim {
+    inner: domain::show::Show,
+}
+
+#[wasm_bindgen]
+impl ShowSim {
+    /// `pieces_json` as for `tap_targets` (with `status`), `areas_json` is `[area_id]`,
+    /// `buildings_json` the outlines `[[[lon, lat]]]`.
+    ///
+    /// # Errors
+    /// If the pieces, areas or buildings are not valid JSON of the expected shape.
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        pieces_json: &str,
+        areas_json: &str,
+        buildings_json: &str,
+        lon: f64,
+        lat: f64,
+        vehicles: usize,
+        seed: u32,
+    ) -> Result<ShowSim, JsError> {
+        let point = domain::Coord { lon, lat };
+        domain::show::show_from_json(
+            pieces_json,
+            areas_json,
+            buildings_json,
+            point,
+            vehicles,
+            u64::from(seed),
+        )
+        .map(|inner| ShowSim { inner })
+        .map_err(|e| JsError::new(&e.to_string()))
+    }
+
+    /// Advances the simulated time and returns `{events, vehicles, finished, clock_s}` as JSON.
+    ///
+    /// # Errors
+    /// If the result cannot be serialised.
+    pub fn step(&mut self, seconds: f64) -> Result<String, JsError> {
+        let events = self.inner.step(seconds);
+        serde_json::to_string(&serde_json::json!({
+            "events": events,
+            "vehicles": self.inner.vehicles(),
+            "finished": self.inner.finished(),
+            "clock_s": self.inner.clock_s(),
+        }))
+        .map_err(|e| JsError::new(&e.to_string()))
+    }
+}

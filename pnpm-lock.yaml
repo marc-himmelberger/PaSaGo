@@ -196,9 +196,15 @@ importers:
 
   web:
     dependencies:
+      '@mapbox/vector-tile':
+        specifier: ^2.0.5
+        version: 2.0.5
       maplibre-gl:
         specifier: ^5.0.0
         version: 5.24.1
+      pbf:
+        specifier: ^4.0.2
+        version: 4.0.2
       pmtiles:
         specifier: ^4.5.0
         version: 4.5.0

@@ -66,3 +66,11 @@ test("the real admin routes still need the password on the same server", async (
   expect((await request.get("/api/admin/municipalities")).status()).toBe(401);
   expect((await request.get("/api/admin/municipalities", { headers: { Authorization: `Bearer ${ADMIN_PASSWORD}` } })).status()).toBe(200);
 });
+
+test("the start page also offers to watch a simulation of the chosen municipality", async ({ page }) => {
+  await page.goto(`${DEMO_MULTI_URL}/#demo`);
+  await page.getByTestId("village-choice").first().click();
+  await page.getByTestId("watch-demo").click();
+  await expect(page.getByTestId("show")).toHaveAttribute("data-ready", "true");
+  await expect(page).toHaveURL(/#demo\/show\?municipality=\d+/);
+});

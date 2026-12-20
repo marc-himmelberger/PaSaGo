@@ -13,6 +13,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 domain.workspace = true
 wasm-bindgen = "0.2"
+serde_json = "1.0.157"
 
 [lints]
 workspace = true
