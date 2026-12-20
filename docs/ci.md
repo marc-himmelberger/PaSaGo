@@ -53,11 +53,11 @@ Before: from the runs in issue #30. After: first run and a cached run of this br
 
 | Job | Before `d947a47` | Before `e72dff8` | After, cold | After, cached |
 |---|---|---|---|---|
-| fast feedback (`rust`) | 47 s | 70 s | 68 s | |
-| `deny` | 39 s | 41 s | 45 s | |
-| `image` | 33 s | 250 s | 308 s | |
-| e2e (`web` before; `build` + slowest shard + `e2e-report` after) | 189 s | 473 s | 108 s + 262 s (slowest shard, no. 2; others 165 to 178 s) + 24 s = about 395 s | |
-| wall time of the whole run | | | 428 s (run 50546159172, `main`, all green) | |
+| fast feedback (`rust`) | 47 s | 70 s | 68 s | 109 s |
+| `deny` | 39 s | 41 s | 45 s | 36 s |
+| `image` | 33 s | 250 s | 308 s | 228 s |
+| e2e (`web` before; `build` + slowest shard + `e2e-report` after) | 189 s | 473 s | 108 s + 262 s (slowest shard, no. 2; others 165 to 178 s) + 24 s = about 395 s | 73 s + 250 s (slowest shard, no. 2; others 131 to 182 s) + 22 s = about 345 s |
+| wall time of the whole run | | | 428 s (run 50546159172, `main`, all green) | 417 s (run 50680654785, PR #33, all green; new Rust and web dependencies, so the caches were only partly warm) |
 
 Local reference (WSL2, 16 cores, software WebGL, shared with other busy agents: load average 10 to 50, so these numbers are pessimistic and noisy):
 
